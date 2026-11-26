@@ -3,8 +3,11 @@ import { el, confirmDialog, toast, statusChip } from '../ui.js';
 import { CONFIG } from '../config.js';
 import { newId } from '../ids.js';
 import { schoolYear } from '../roster-logic.js';
-import { checkUnitName, sortUnits, moveInOrder } from '../lesson-logic.js';
+import { checkUnitName, sortUnits, moveInOrder, starterUnitPlan } from '../lesson-logic.js';
+import { RIKA_UNITS, rikaUnitLabel } from '../rika-units.js';
 import { teacherNav } from './parts/teacher-nav.js';
+
+const STARTER_UNITS = RIKA_UNITS.map((unit) => ({ key: unit.id, name: rikaUnitLabel(unit.id) }));
 
 export function mount(root, ctx) {
   let alive = true;
@@ -38,6 +41,7 @@ export function mount(root, ctx) {
 
   const yearSelect = el('select', { id: 'unit-year', onchange: changeYear });
   const createBtn = el('button', { type: 'button', class: 'btn btn-primary', text: '単元を作る', onclick: () => showForm() });
+  const starterBtn = el('button', { type: 'button', class: 'btn', text: '中1〜中3の単元をまとめて入れる', onclick: () => addStarters() });
   const formArea = el('div', { class: 'form-area' });
   const progress = el('div', { class: 'page-message', role: 'status', 'aria-live': 'polite' });
   const listArea = el('div');
@@ -46,7 +50,7 @@ export function mount(root, ctx) {
       el('h1', { text: '単元' }),
       el('div', { class: 'lesson-filters' }, el('div', { class: 'field' },
         el('label', { class: 'label', for: 'unit-year', text: '年度' }), yearSelect)),
-      el('div', { class: 'page-actions' }, createBtn), formArea, progress, listArea));
+      el('div', { class: 'page-actions' }, createBtn, starterBtn), formArea, progress, listArea));
 
   function syncControls() {
     if (!alive) return;
@@ -54,6 +58,7 @@ export function mount(root, ctx) {
     for (const control of root.querySelectorAll('button, input, select')) control.disabled = locked;
     yearSelect.disabled = locked || !classesReady;
     createBtn.disabled = locked || !ready;
+    starterBtn.disabled = locked || !ready;
     for (const { button, edge } of orderButtons) button.disabled = locked || edge;
   }
 
@@ -123,6 +128,43 @@ export function mount(root, ctx) {
     input.focus();
   }
 
+  async function addStarters() {
+    if (busy || loading || !ready || !(await okToLeave()) || !alive) return;
+    closeForm();
+    const plan = starterUnitPlan(units, year, STARTER_UNITS);
+    const allAdded = '中1〜中3の単元は、この年度にすべて入っています。';
+    if (plan.length === 0) { toast(allAdded); return; }
+    const skipped = STARTER_UNITS.length - plan.length;
+    const confirmed = await confirmDialog({
+      title: '中1〜中3の単元をまとめて入れます',
+      body: `${year} 年度に、中1〜中3 の単元を ${plan.length} 個入れます。${skipped ? `すでにある ${skipped} 個は入れません。` : ''}入れた単元は消せません（名前の変更と並べかえはできます）。入れますか？`,
+      okLabel: '入れる', cancelLabel: 'やめる',
+    });
+    if (!confirmed || !alive) return;
+    busy = true;
+    syncControls();
+    progress.replaceChildren(statusChip('info', '保存しています…'));
+    try {
+      const latest = await ctx.repo.listUnits(year);
+      if (!alive) return;
+      const items = starterUnitPlan(latest, year, STARTER_UNITS);
+      if (items.length === 0) {
+        toast(allAdded);
+        await load();
+        return;
+      }
+      await ctx.repo.createUnits(items);
+      if (!alive) return;
+      toast(`${items.length} 個の単元を入れました。`);
+      await load();
+    } catch {
+      if (alive) toast('つながりません。もう一度ためしてください。');
+    } finally {
+      busy = false;
+      if (alive) { progress.replaceChildren(); syncControls(); }
+    }
+  }
+
   async function move(unit, dir) {
     if (busy || loading) return;
     const orders = moveInOrder(units, unit.id, dir);
@@ -146,7 +188,7 @@ export function mount(root, ctx) {
   function renderUnits() {
     orderButtons = [];
     if (units.length === 0) {
-      listArea.replaceChildren(el('p', { class: 'home-empty', text: 'まだ単元がありません。「単元を作る」で作ってください。' }));
+      listArea.replaceChildren(el('p', { class: 'home-empty', text: 'まだ単元がありません。「中1〜中3の単元をまとめて入れる」か「単元を作る」で作ってください。' }));
       return;
     }
     listArea.replaceChildren(el('ul', { class: 'unit-rows' }, units.map((unit, index) => {

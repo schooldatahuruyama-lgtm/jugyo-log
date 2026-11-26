@@ -22,6 +22,37 @@ export function checkUnitName(name, { max }) {
   return name.length > max ? 'long' : null;
 }
 
+export function starterUnitId(year, key) {
+  return `std${year}-${key}`;
+}
+
+// すでにある単元を飛ばし、今の並びの後ろに追加する。
+export function starterUnitPlan(units, year, starters) {
+  if (!Number.isInteger(year) || !Array.isArray(starters)) return [];
+  const existing = Array.isArray(units) ? units : [];
+  const ids = new Set(existing.map((unit) => unit?.id));
+  const names = new Set(existing.map((unit) => typeof unit?.name === 'string' ? unit.name.trim() : ''));
+  let max = -1;
+  for (const unit of existing) {
+    if (isNum(unit?.order)) max = Math.max(max, unit.order);
+  }
+  let order = Math.floor(max) + 1;
+  const keys = new Set(), seenNames = new Set();
+  const plan = [];
+  for (const unit of starters) {
+    if (typeof unit?.key !== 'string' || typeof unit?.name !== 'string' || !unit.name.trim()) continue;
+    const name = unit.name.trim();
+    const duplicate = keys.has(unit.key) || seenNames.has(name);
+    keys.add(unit.key);
+    seenNames.add(name);
+    if (duplicate) continue;
+    const id = starterUnitId(year, unit.key);
+    if (ids.has(id) || names.has(name)) continue;
+    plan.push({ id, year, name: unit.name, order: order++ });
+  }
+  return plan;
+}
+
 export function sortLessons(lessons) {
   return [...lessons].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
 }
