@@ -2,9 +2,69 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  checkLesson, checkUnitName, sortLessons, sortUnits, moveInOrder,
+  checkLesson, checkUnitName, sortLessons, sortUnits, moveInOrder, starterUnitId, starterUnitPlan,
   materialList, thumbOrder, nextOrder, fileRefs, todayString, dateLabel,
 } from '../js/lesson-logic.js';
+import { RIKA_UNITS, rikaUnitLabel } from '../js/rika-units.js';
+
+const starters = RIKA_UNITS.map((unit) => ({ key: unit.id, name: rikaUnitLabel(unit.id) }));
+
+test('starterUnitId・starterUnitPlan: 年度ごとの固定 ID で 20 個を表の順に作る', () => {
+  assert.equal(starterUnitId(2026, 'light'), 'std2026-light');
+  for (const year of [2026, 2025]) {
+    const plan = starterUnitPlan([], year, starters);
+    assert.equal(plan.length, 20);
+    assert.deepEqual(plan, starters.map((unit, order) => ({ id: `std${year}-${unit.key}`, year, name: unit.name, order })));
+    assert.deepEqual(starterUnitPlan(plan, year, starters), []);
+  }
+});
+
+test('starterUnitPlan: 名前を変えた同じ ID と、前後に空白がある同じ名前を飛ばす', () => {
+  const units = [
+    { id: 'std2026-basics', year: 2026, name: '変更した名前', order: 0 },
+    { id: 'manual', year: 2026, name: '　1年 光の世界 \n', order: 2 },
+    { id: 'other', year: 2026, name: '別の単元', order: 4 },
+  ];
+  const before = structuredClone({ units, starters });
+  const plan = starterUnitPlan(units, 2026, starters);
+  assert.equal(plan.length, 18);
+  assert.equal(plan[0].id, 'std2026-sound');
+  assert.deepEqual(plan.map((unit) => unit.order), Array.from({ length: 18 }, (_, i) => i + 5));
+  assert.deepEqual({ units, starters }, before);
+  assert.equal(starterUnitPlan([{ name: '１年 光の世界', order: 0 }], 2026, starters).length, 20);
+});
+
+test('starterUnitPlan: 有限の order の最大値を切り捨てて続け、負の値だけなら 0 から', () => {
+  for (const [orders, start] of [
+    [[-10, -0.2], 0], [[4.9, 2], 5], [[1e12 + 0.75, 0], 1e12 + 1],
+    [[NaN, Infinity, -Infinity, '9', null], 0], [[0], 1],
+  ]) {
+    const plan = starterUnitPlan(orders.map((order) => ({ name: '', order })), 2026, starters);
+    assert.deepEqual(plan.map((unit) => unit.order), Array.from({ length: 20 }, (_, i) => i + start));
+  }
+});
+
+test('starterUnitPlan: 配列や年度の型が違う入力と、不正な行・重複した行を扱う', () => {
+  for (const units of [null, undefined, 12, 'units', {}]) {
+    assert.deepEqual(starterUnitPlan(units, 2026, starters), starterUnitPlan([], 2026, starters));
+  }
+  for (const year of ['2026', 2026.5, NaN, null, undefined, Infinity]) {
+    assert.deepEqual(starterUnitPlan([], year, starters), []);
+  }
+  for (const value of [null, undefined, 12, 'starters', {}]) {
+    assert.deepEqual(starterUnitPlan([], 2026, value), []);
+  }
+  const input = [null, undefined, 2, 'row', {}, { key: 2, name: '名前' }, { key: 'x', name: 2 },
+    { key: 'x', name: '' }, { key: 'x', name: '　 \n' },
+    { key: 'a', name: '最初' }, { key: 'a', name: '重なるキー' },
+    { key: 'b', name: ' 最初 ' }, { key: 'c', name: '最後' }];
+  const before = structuredClone(input);
+  assert.deepEqual(starterUnitPlan([], 2026, input), [
+    { id: 'std2026-a', year: 2026, name: '最初', order: 0 },
+    { id: 'std2026-c', year: 2026, name: '最後', order: 1 },
+  ]);
+  assert.deepEqual(input, before);
+});
 
 test('checkLesson: 実在する日付と、空でない上限以内の授業名', () => {
   assert.equal(checkLesson({ date: '2026-11-12', title: '電流と電圧' }, { titleMax: 60 }), null);

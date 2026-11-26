@@ -62,6 +62,57 @@ function setup(initial = null) {
 
 const writes = (calls) => calls.set.length + calls.update.length + calls.remove.length;
 
+test('createUnits: 1 回のルート update でまとめて作り、ほかの単元は変えない', async () => {
+  const original = { keep: { year: 2026, name: '残す単元', order: 0 }, older: { year: 2025, name: '前年の単元', order: 0 } };
+  const { repo, mem, calls } = setup({ units: original });
+  const items = [
+    { id: 'std2026-light', year: 2026, name: '1年 光の世界', order: 1 },
+    { id: 'std2026-sound', year: 2026, name: '1年 音の世界', order: 2 },
+  ];
+  await repo.createUnits(items);
+  assert.deepEqual(calls.update, [['', {
+    'units/std2026-light': { year: 2026, name: '1年 光の世界', order: 1 },
+    'units/std2026-sound': { year: 2026, name: '1年 音の世界', order: 2 },
+  }]]);
+  assert.equal(writes(calls), 1);
+  assert.deepEqual(await repo.listUnits(2026), [{ id: 'keep', ...original.keep }, ...items]);
+  for (const [id, value] of Object.entries(original)) assert.deepEqual(await mem.get(`units/${id}`), value);
+  await repo.createUnits([]);
+  assert.equal(writes(calls), 1);
+});
+
+test('createUnits: 不正な行が後ろにあっても TypeError で 1 つも書かない', async () => {
+  const good = { id: 'good', year: 2026, name: '単元', order: 0 };
+  const invalid = [
+    ...['bad/key', '', 'bad.key', null, 5].map((id) => ({ ...good, id })),
+    ...['2026', 2026.5, NaN, null].map((year) => ({ ...good, id: 'other', year })),
+    ...['', '　 ', 'あ'.repeat(41), null, 5].map((name) => ({ ...good, id: 'other', name })),
+    ...[-1, '3', NaN, Infinity, -Infinity, null].map((order) => ({ ...good, id: 'other', order })),
+    good, null, undefined, [], {}, 'row', 5,
+  ];
+  for (const item of invalid) {
+    const { repo, mem, calls } = setup();
+    await assert.rejects(repo.createUnits([good, item]), TypeError);
+    assert.equal(writes(calls), 0);
+    assert.equal(await mem.get('units'), null);
+  }
+  for (const items of [null, undefined, {}, 'items', 5]) {
+    const { repo, calls } = setup();
+    await assert.rejects(repo.createUnits(items), TypeError);
+    assert.equal(writes(calls), 0);
+  }
+});
+
+test('createUnits: 通信の失敗をそのまま投げ、単元を一部だけ保存しない', async () => {
+  const failure = new NetError('denied');
+  const repo = createRepo({ update: async () => { throw failure; } });
+  const items = [{ id: 'a', year: 2026, name: '光', order: 0 }, { id: 'b', year: 2026, name: '音', order: 1 }];
+  await assert.rejects(repo.createUnits(items), (error) => error === failure);
+  const mem = createMemoryNet({ deny: (op) => op === 'update' });
+  await assert.rejects(createRepo(mem).createUnits(items), NetError);
+  assert.equal(await mem.get('units'), null);
+});
+
 test('卒業: 記録の ID だけを shallow で読み、空・不正なキー・通信失敗も扱う', async () => {
   const h = setup({ records: { c1: { l1: { 's26-001': { memo: '確認用' }, 's26-002': { level: 3 } } } } });
   assert.deepEqual(await h.repo.listRecordIds('c1', 'l1'), ['s26-001', 's26-002']);

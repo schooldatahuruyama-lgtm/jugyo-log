@@ -3,7 +3,7 @@
 // 知っているのはこのモジュールだけ。通信は引数の net（js/net.js の createNet、または js/dev/memory-net.js）で行う。
 // 読んだデータは形を確かめてから返す（欠けや型の違いがあっても落ちない）。
 import { formatStudentId, isStudentId } from './ids.js';
-import { sortLessons, sortUnits } from './lesson-logic.js';
+import { checkUnitName, sortLessons, sortUnits } from './lesson-logic.js';
 import { normalizeRecord, tileMark, attachmentList } from './record-logic.js';
 import { cleanReply, checkReply, toReply } from './reply-logic.js';
 import { CONFIG } from './config.js';
@@ -204,6 +204,24 @@ export function createRepo(net) {
 
     async createUnit(id, { year, name, order }) {
       await net.set(`units/${key(id)}`, { year, name, order });
+    },
+
+    async createUnits(items) {
+      if (!Array.isArray(items)) throw new TypeError('単元の配列が正しくありません。');
+      const patch = {};
+      const ids = new Set();
+      for (const item of items) {
+        if (!isObj(item)) throw new TypeError('単元の形が正しくありません。');
+        const { id, year, name, order } = item;
+        const path = `units/${key(id)}`;
+        if (ids.has(id) || !Number.isInteger(year)
+          || checkUnitName(name, { max: CONFIG.unitNameMax }) !== null
+          || !isNum(order) || order < 0) throw new TypeError('単元の値が正しくありません。');
+        ids.add(id);
+        patch[path] = { year, name, order };
+      }
+      if (Object.keys(patch).length === 0) return;
+      await net.update('', patch);
     },
 
     async renameUnit(id, name) {
