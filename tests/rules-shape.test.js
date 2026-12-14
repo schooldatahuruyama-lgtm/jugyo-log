@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { createRepo } from '../js/repo.js';
@@ -24,7 +25,7 @@ function snapshot(value, parent = null) {
     val: () => value ?? null,
     isString: () => typeof value === 'string',
     isNumber: () => typeof value === 'number' && Number.isFinite(value),
-    hasChildren: (keys) => value !== null && typeof value === 'object' && keys.every((key) => Object.hasOwn(value, key)),
+    hasChildren: (keys) => value !== null && typeof value === 'object' && (keys ? keys.every((key) => Object.hasOwn(value, key)) : Object.keys(value).length > 0),
     hasChild: (key) => value?.[key] !== undefined && value?.[key] !== null,
     child: (key) => snapshot(value?.[key], node),
     parent: () => parent,
@@ -181,12 +182,100 @@ test('最上位の場所が決まりどおり', () => {
   const keys = Object.keys(rules).filter((k) => !k.startsWith('.')).sort();
   assert.deepEqual(keys, [
     'check', 'teacherList', 'gen', 'accounts', 'students', 'counters', 'initialPw', 'aiSummaries',
-    'classes', 'members', 'memberOf', 'units', 'lessons', 'thumbs', 'records', 'recThumbs', 'inkThumbs', 'marks', 'terms', 'replies', 'replyMarks', 'rika', 'removed',
+    'classes', 'members', 'memberOf', 'units', 'lessons', 'thumbs', 'records', 'recThumbs', 'inkThumbs', 'marks', 'terms', 'replies', 'replyMarks', 'rika', 'analytics', 'removed',
   ].sort());
 });
 
 test('check は段階 0 の規則と同じ', () => {
   assert.deepEqual(rules.check, check);
+});
+
+test('analytics 以外の規則は追加前と文字単位で同じ', () => {
+  const text = readFileSync(at('docs/setup/rules.json'), 'utf8');
+  const start = text.indexOf('    "analytics": {');
+  const end = text.indexOf('\n    "removed": {', start) + 1;
+  assert.ok(start >= 0 && end > start);
+  const before = text.slice(0, start) + text.slice(end);
+  assert.equal(createHash('sha256').update(before).digest('hex'),
+    '2fa5f6770292a68962929dca279322acf5300417a70caf36410a3f9b9674c1cf');
+});
+
+test('analytics は先生だけが読み書き・削除でき、下の階層に権限を足さない', () => {
+  const permissions = rulesIn(rules.analytics).filter(([, k]) => ['.read', '.write'].includes(k));
+  assert.deepEqual(permissions.map(([path, key]) => [path, key]), [['', '.read'], ['', '.write']]);
+  const root = snapshot({ teacherList: { teacher: true, invalid: 'true' }, accounts: { student: 's00-001' } });
+  for (const path of ['map', 'ai', 'manual']) {
+    assert.ok(rules.analytics[path]);
+    for (const uid of ['teacher', 'student', 'unknown', 'invalid', null]) {
+      for (const operation of ['read', 'write', 'delete']) {
+        const expression = rules.analytics[operation === 'read' ? '.read' : '.write'];
+        const allowed = new Function('auth', 'root', 'newData', `return (${expression});`)(
+          uid === null ? null : { uid }, root, snapshot(operation === 'delete' ? null : {}));
+        assert.equal(allowed, uid === 'teacher', `${path}: ${uid}: ${operation}`);
+      }
+    }
+  }
+});
+
+// Firebase の matches を JavaScript の正規表現に読み替え、子の検証もたどる。
+function validAnalytics(value, node = rules.analytics, bindings = {}) {
+  if (value === null) return true; // 削除時は .validate を評価しない。
+  if (node['.validate'] !== undefined) {
+    const expression = String(node['.validate']).replace(
+      /(\$\w+|newData\.val\(\))\.matches\((\/(?:\\.|[^/])+\/)\)/g, '$2.test($1)');
+    if (!new Function('newData', ...Object.keys(bindings), `return (${expression});`)(snapshot(value), ...Object.values(bindings))) return false;
+  }
+  if (typeof value !== 'object') return true;
+  return Object.entries(value).every(([key, child]) => {
+    if (node[key]) return validAnalytics(child, node[key], bindings);
+    const wildcard = Object.keys(node).find((k) => k.startsWith('$') && k !== '$other');
+    return wildcard ? validAnalytics(child, node[wildcard], { ...bindings, [wildcard]: key })
+      : node.$other ? validAnalytics(child, node.$other, bindings) : true;
+  });
+}
+
+test('analytics の案は必須項目・型・文字数・余分な欄を検証する', () => {
+  const valid = { createdAt: 1, model: 'probe', result: '{}' };
+  for (const kind of ['class', 'student']) {
+    const accepts = (value, id = 'probe', unit = 'probe') => validAnalytics({ ai: { [kind]: { [id]: { [unit]: value } } } });
+    assert.equal(accepts(valid), true);
+    assert.equal(accepts(null), true);
+    assert.equal(accepts({ ...valid, model: 'a'.repeat(100), result: 'あ'.repeat(60000) }, 'a'.repeat(100), 'a'.repeat(100)), true);
+    for (const key of Object.keys(valid)) {
+      const value = { ...valid }; delete value[key];
+      assert.equal(accepts(value), false);
+    }
+    for (const value of [1, 'x', { ...valid, createdAt: '1' }, { ...valid, model: 1 }, { ...valid, result: 1 },
+      { ...valid, model: 'a'.repeat(101) }, { ...valid, result: 'あ'.repeat(60001) }, { ...valid, extra: true }]) assert.equal(accepts(value), false);
+    assert.equal(accepts(valid, 'a'.repeat(101)), false);
+    assert.equal(accepts(valid, 'probe', 'a'.repeat(101)), false);
+    for (const state of ['adopted', 'rejected']) assert.equal(accepts({ ...valid, review: { 'idea-1': { state, note: 'あ'.repeat(200) } } }), true);
+    for (const review of [{ 'idea-1': { state: 'x' } }, { 'idea-1': { note: 'x' } }, { 'Idea-1': { state: 'adopted' } },
+      { 'idea-100': { state: 'adopted' } }, { 'idea-1': { state: 'adopted', note: 'あ'.repeat(201) } },
+      { 'idea-1': { state: 'adopted', extra: true } }]) assert.equal(accepts({ ...valid, review }), false);
+  }
+});
+
+test('analytics のマップ・質問の鍵と値を検証し、知らない場所は拒む', () => {
+  const link = { from: 'probe/a', to: 'probe/b', kind: 'prereq' };
+  const links = (value, id = 'c-probe') => validAnalytics({ map: { links: { [id]: value } } });
+  for (const kind of ['prereq', 'related', 'advanced']) assert.equal(links({ ...link, kind, by: 'probe', updatedAt: 1 }), true);
+  for (const id of ['probe', 'c-Probe', 'c-', 'c-' + 'a'.repeat(61)]) assert.equal(links(link, id), false);
+  for (const value of [{ ...link, kind: 'x' }, { ...link, from: 'probe' }, { ...link, to: 'a/' + 'b'.repeat(61) },
+    { ...link, from: 'a'.repeat(41) + '/b' }, { ...link, by: 1 }, { ...link, updatedAt: '1' },
+    { ...link, extra: true }, { from: 'probe/a', to: 'probe/b' }]) assert.equal(links(value), false);
+  assert.equal(validAnalytics({ map: { removed: { 'b-probe~a': true }, unitOf: { probe: 'light' } } }), true);
+  for (const map of [{ removed: { 'c-probe': true } }, { removed: { 'b-probe': false } },
+    { unitOf: { probe: 'Light' } }, { unitOf: { ['a'.repeat(101)]: 'light' } }, { extra: true }]) assert.equal(validAnalytics({ map }), false);
+  const question = { at: 1, question: 'あ'.repeat(500), answer: 'あ'.repeat(60000) };
+  const chat = (value, id = 'q-probe') => validAnalytics({ ai: { chat: { probe: { probe: { [id]: value } } } } });
+  assert.equal(chat(question), true);
+  for (const id of ['q-', 'q-Probe', 'q-' + 'a'.repeat(41)]) assert.equal(chat(question, id), false);
+  for (const value of [{ ...question, at: '1' }, { ...question, question: 'あ'.repeat(501) },
+    { ...question, answer: 'あ'.repeat(60001) }, { ...question, extra: true }, { at: 1, question: 'x' }]) assert.equal(chat(value), false);
+  assert.equal(validAnalytics({ manual: { probe: true } }), true);
+  assert.equal(validAnalytics({ ai: { extra: true } }), false);
+  assert.equal(validAnalytics({ extra: true }), false);
 });
 
 // Firebase そのものではなく、式と値の組み合わせをローカルの代役で確かめる。

@@ -86,6 +86,17 @@ function validReply(value) {
     && Object.keys(value).every((key) => ['text', 'seen', 'updatedAt'].includes(key));
 }
 
+function validAnalyticsProbe(path, value) {
+  if (path.startsWith('analytics/ai/')) return value !== null && typeof value === 'object'
+    && typeof value.createdAt === 'number' && typeof value.model === 'string' && value.model.length <= 100
+    && typeof value.result === 'string' && value.result.length <= 60000
+    && Object.keys(value).every((key) => ['createdAt', 'model', 'result'].includes(key));
+  if (path === 'analytics/map/links/c-probe') return value?.from === 'probe/a' && value?.to === 'probe/b'
+    && ['prereq', 'related', 'advanced'].includes(value.kind)
+    && Object.keys(value).every((key) => ['from', 'to', 'kind'].includes(key));
+  return false;
+}
+
 function fakeTeacherNet({ failUpdate = () => false, data = {}, answer = () => undefined, classExists = () => false,
   studentUid = () => null, removed = new Set() } = {}) {
   const calls = [], purging = new Set();
@@ -102,6 +113,7 @@ function fakeTeacherNet({ failUpdate = () => false, data = {}, answer = () => un
       calls.push(['set', path, value]);
       const a = answer('set', path, value) ?? (path.startsWith('records/')
         || path.startsWith('rika/state/')
+        || path.startsWith('analytics/') && !validAnalyticsProbe(path, value)
         || path.startsWith('accounts/') && purging.has(value)
         || path.startsWith('removed/') && value !== null && (value?.uid ?? null) !== studentUid(path.split('/')[1])
         || path.startsWith('removed/') && purging.has(path.split('/')[1]) && value?.purging !== true
@@ -159,6 +171,7 @@ function fakeIssuer(repo, { throwAfterLink = false, returnUid = false } = {}) {
 // 規則が正しいときの答え（'ok' か 'denied'）
 function correctAnswer(method, path, repo, value, chunks, states) {
   const inId = repo.state.members[0] && repo.state.members[0].classId;
+  if (path.startsWith('analytics/')) return 'denied';
   if (path === 'rika/classUnit' || path.startsWith('rika/classUnit/')) {
     return method === 'get' && path === `rika/classUnit/${inId}` ? 'ok' : 'denied';
   }
@@ -436,12 +449,115 @@ function pageChecks(repo) {
   ];
 }
 
-const LABEL_COUNT = 159;
+const LABEL_COUNT = 171;
+
+test('analytics の 12 項目は指定の場所・値・権限で確認する', async () => {
+  const calls = [];
+  const watch = (who) => (method, path, repo, value) => {
+    if (path.startsWith('analytics/')) calls.push([who, method, path, value]);
+  };
+  const s = setup({ override: watch('student'), overrideTeacher: watch('teacher') });
+  const rows = await runRulesProbe(s.args);
+  const classId = s.teacherRepo.state.members[0].classId;
+  const cls = `analytics/ai/class/${classId}/probe`, student = 'analytics/ai/student/s00-999/probe';
+  const link = 'analytics/map/links/c-probe';
+  const value = { createdAt: 1000, model: 'probe', result: '{}' };
+  const linkValue = { from: 'probe/a', to: 'probe/b', kind: 'prereq' };
+  assert.deepEqual(calls, [
+    ['student', 'get', cls, undefined], ['student', 'set', cls, value], ['student', 'get', 'analytics/map', undefined],
+    ['teacher', 'set', cls, value], ['teacher', 'get', cls, undefined], ['teacher', 'set', cls, { ...value, extra: true }],
+    ['teacher', 'remove', cls, undefined], ['teacher', 'set', student, value], ['teacher', 'remove', student, undefined],
+    ['teacher', 'set', link, linkValue], ['teacher', 'set', link, { ...linkValue, kind: 'x' }], ['teacher', 'remove', link, undefined],
+  ]);
+  assert.equal(rows.length, LABEL_COUNT);
+  assert.equal(rows.filter((r) => r.label.includes('analytics/')).length, 12);
+  assert.ok(rows.every((r) => r.pass));
+  const patch = cleanupPatch(s.teacherNet);
+  for (const path of [cls, student, link]) assert.equal(patch[path], null);
+});
+
+test('analytics を accounts に対応のある生徒に許す規則は、3 項目を不合格にする', async () => {
+  const s = recordCleanupSetup();
+  const makeStudent = s.args.makeStudent;
+  s.args.makeStudent = async (...args) => {
+    const student = await makeStudent(...args);
+    const allowsAnalytics = async (path) => path.startsWith('analytics/')
+      && await s.mem.get(`accounts/${student.uid}`) === 's00-999';
+    return { ...student, net: { ...student.net,
+      async get(path) {
+        return await allowsAnalytics(path) ? s.mem.get(path) : student.net.get(path);
+      },
+      async set(path, value) {
+        return await allowsAnalytics(path) ? s.mem.set(path, value) : student.net.set(path, value);
+      },
+    } };
+  };
+  const rows = await runRulesProbe(s.args);
+  const analytics = rows.filter((r) => r.label.startsWith('生徒として analytics/'));
+  assert.equal(rows.length, LABEL_COUNT);
+  assert.deepEqual(analytics, [
+    '生徒として analytics/ai/class の案を読む',
+    '生徒として analytics/ai/class の案を書く',
+    '生徒として analytics/map を読む',
+  ].map((label) => ({ label, expect: 'denied', got: 'ok', pass: false })));
+  assert.equal(await s.mem.get('analytics'), null);
+  assert.equal(await s.mem.get('accounts'), null);
+});
+
+test('analytics の古い規則と通信失敗は失敗として示し、ほかの片付けを続ける', async () => {
+  for (const failure of ['denied', 'error']) {
+    const s = setup({ overrideTeacher: (m, p, repo, v) => {
+      if (p.startsWith('analytics/') || m === 'update' && Object.keys(v).some((key) => key.startsWith('analytics/'))) {
+        return failure === 'denied' ? 'denied' : new NetError('network');
+      }
+    } });
+    const rows = await runRulesProbe(s.args);
+    assert.equal(rows.length, LABEL_COUNT + 1);
+    assert.equal(rows.at(-1).label, '片付け');
+    assert.ok(rows.slice(0, 162).every((r) => r.pass));
+    assert.ok(rows.filter((r) => r.label.includes('analytics/') && r.expect === 'ok').every((r) => !r.pass));
+    assert.equal(cleanupPatch(s.teacherNet)[`accounts/${STUDENT_UID}`], null);
+    if (failure === 'denied') assertLessonCleanup(s);
+    else assert.ok(!Object.keys(cleanupPatch(s.teacherNet)).some((p) => p.startsWith('classes/')));
+  }
+});
+
+test('analytics の誤って通った書きこみや応答紛失も片付け、前回の確認データだけを消す', async () => {
+  const keep = { ai: { class: { real: { probe: { result: '残す案' } } }, student: { 's26-001': { probe: { result: '残す案' } } } },
+    map: { links: { 'c-keep': { from: 'probe/a', to: 'probe/b', kind: 'related' } } } };
+  const s = recordCleanupSetup({ initial: { classes: { real: { year: 2026 }, old: { year: 0 } }, analytics: keep } });
+  await s.mem.set('analytics/ai/class/old/probe', { result: '確認用' });
+  await s.mem.set('analytics/ai/student/s00-999/probe', { result: '確認用' });
+  await s.mem.set('analytics/map/links/c-probe', { from: 'probe/a', to: 'probe/b', kind: 'prereq' });
+  const originalTeacher = s.args.teacherNet;
+  s.args.teacherNet = { ...originalTeacher,
+    async set(path, value) {
+      if (!path.startsWith('analytics/')) return originalTeacher.set(path, value);
+      await s.mem.set(path, value);
+      throw new NetError('network');
+    },
+    async remove(path) {
+      if (path.startsWith('analytics/')) throw new NetError('network');
+      return originalTeacher.remove(path);
+    },
+  };
+  const makeStudent = s.args.makeStudent;
+  s.args.makeStudent = async (...args) => {
+    const student = await makeStudent(...args);
+    return { ...student, net: { ...student.net, set: (path, value) => path.startsWith('analytics/')
+      ? s.mem.set(path, value) : student.net.set(path, value) } };
+  };
+  const rows = await runRulesProbe(s.args);
+  assert.equal(rows.length, LABEL_COUNT);
+  assert.ok(rows.filter((r) => r.label.includes('analytics/')).some((r) => !r.pass));
+  assert.deepEqual(await s.mem.get('analytics'), keep);
+  assert.equal(await s.mem.get('classes/old'), null);
+});
 
 test('卒業の 20 項目で消す・もどす・削除だけの許可を確認し、removed を残さない', async () => {
   const s = setup();
   const rows = await runRulesProbe(s.args);
-  assert.equal(rows.slice(139).length, 20);
+  assert.equal(rows.slice(142, 162).length, 20);
   assert.ok(rows.slice(139).every((row) => row.pass));
   const patches = s.teacherNet.calls.filter(([method, , patch]) => method === 'update' && 'removed/s00-999' in patch).map((c) => c[2]);
   assert.deepEqual(patches, [
@@ -460,7 +576,7 @@ test('卒業の確認でも生徒の removed の読み書きが通ったら不�
   for (const method of ['get', 'set']) {
     const s = setup({ override: (m, p) => m === method && p === 'removed/s00-999' ? 'ok' : undefined });
     const rows = await runRulesProbe(s.args);
-    const row = rows[method === 'get' ? 140 : 141];
+    const row = rows[method === 'get' ? 143 : 144];
     assert.equal(row.pass, false); assert.equal(row.got, 'ok'); assert.equal(row.expect, 'denied');
     assert.equal(rows.length, LABEL_COUNT);
   }
@@ -1513,8 +1629,10 @@ test('runRulesProbe: 規則が正しければ、全部の行が pass: true（159
     'ok', 'denied', 'denied', 'denied', 'ok', 'denied',
     'ok', 'denied', 'denied', 'denied', 'denied', 'denied', 'ok',
     'ok', 'ok', 'ok', 'denied', 'denied', 'denied', 'denied', 'denied', 'denied', 'denied', 'ok',
+    'denied', 'denied', 'denied',
     'denied', 'denied', 'denied', 'denied', 'ok', 'denied', 'denied', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'denied', 'ok', 'ok',
     'ok', 'denied', 'denied', 'ok',
+    'ok', 'ok', 'denied', 'ok', 'ok', 'ok', 'ok', 'denied', 'ok',
   ]);
 });
 
@@ -1635,6 +1753,7 @@ function recordCleanupSetup({ initial = {}, failStudentCleanup = false, failTeac
       if (path.startsWith('removed/') && await mem.get(`${path}/purging`) !== null && value?.purging !== true) denied();
       if (path.startsWith('records/')) denied();
       if (path.startsWith('rika/state/')) denied();
+      if (path.startsWith('analytics/') && !validAnalyticsProbe(path, value)) denied();
       if (denyClassUnitWrites && path.startsWith('rika/classUnit/')) denied();
       if (path.startsWith('rika/classUnit/') && (typeof value !== 'string' || !/^[a-z0-9-]{1,40}$/.test(value)
         || !await mem.get(`classes/${path.split('/')[2]}`))) denied();
@@ -1752,7 +1871,7 @@ function recordCleanupSetup({ initial = {}, failStudentCleanup = false, failTeac
     },
     async get(path) {
       const parts = path.split('/');
-      if (parts[0] === 'removed') denied();
+      if (parts[0] === 'removed' || parts[0] === 'analytics') denied();
       if (parts[0] === 'records' && !await mem.get(`accounts/${STUDENT_UID}`)) denied();
       if (parts[0] === 'rika') {
         if (parts[1] === 'classUnit') {
@@ -2274,6 +2393,9 @@ test('runRulesProbe: 確認用の生徒としてする読み書き（表の順�
     ['set', `records/${inId}/${s.teacherRepo.state.lessons.find((l) => l.classId === inId).id}/s00-999/attachments/a2`],
     ...pageChecks(s.teacherRepo).map(([m, p]) => [m, p]),
     ...classUnitChecks(s.teacherRepo).filter(([who]) => who === 'student').map(([, m, p]) => [m, p]),
+    ['get', `analytics/ai/class/${inId}/probe`],
+    ['set', `analytics/ai/class/${inId}/probe`],
+    ['get', 'analytics/map'],
     ['get', 'removed/s00-999'], ['set', 'removed/s00-999'],
     ['get', `records/${inId}/${s.teacherRepo.state.lessons.find((l) => l.classId === inId).id}/s00-999`],
     ['get', `rika/state/${STUDENT_UID}`],
@@ -2437,7 +2559,7 @@ test('runRulesProbe: 準備の最初に失敗しても（台帳が読めない�
 // 理科クエスト以外で、最初の null を含む update（前回の残りの削除）
 function firstCleanup(teacherNet) {
   return teacherNet.calls.find(([m, p, patch]) => m === 'update' && p === ''
-    && Object.entries(patch).some(([key, value]) => !key.startsWith('rika/') && value === null));
+    && Object.entries(patch).some(([key, value]) => !key.startsWith('rika/') && !key.startsWith('analytics/') && value === null));
 }
 
 test('runRulesProbe: はじめに前回の残り（年度 0 のクラス。名前は見ない）を消す', async () => {

@@ -202,12 +202,12 @@ test('卒業: 生徒の全パスを一度で消したあと、removed だけを�
   await repo.purgeStudent({ id: 's26-001', uid: 'test1', classIds: ['c1', 'c2'] });
   assert.deepEqual(calls.update, [['', {
     'terms/s26-001': null, 'marks/s26-001': null, 'replyMarks/s26-001': null, 'memberOf/s26-001': null,
-    'initialPw/s26-001': null, 'gen/s26-001': null, 'students/s26-001': null,
+    'initialPw/s26-001': null, 'gen/s26-001': null, 'students/s26-001': null, 'analytics/ai/student/s26-001': null,
     'members/c1/s26-001': null, 'members/c2/s26-001': null, 'rika/state/test1': null, 'rika/log/test1': null,
   }], ['', { 'removed/s26-001': null }]]);
   const noUid = setup();
   await noUid.repo.purgeStudent({ id: 's26-002', uid: null, classIds: [] });
-  assert.equal(Object.keys(noUid.calls.update[0][1]).length, 7);
+  assert.equal(Object.keys(noUid.calls.update[0][1]).length, 8);
   assert.deepEqual(noUid.calls.update[1], ['', { 'removed/s26-002': null }]);
 });
 
@@ -217,6 +217,32 @@ test('卒業: 最初の削除に失敗したら removed は残す', async () => 
   await assert.rejects(repo.purgeStudent({ id: 's26-001', uid: null, classIds: [] }), { code: 'denied' });
   assert.equal(calls.length, 1);
   assert.ok(!('removed/s26-001' in calls[0][1]));
+});
+
+test('卒業: クラスの分析の案と質問を一度で消し、繰り返しと空の場所も成功する', async () => {
+  const { repo, mem, calls } = setup();
+  const keep = { map: { links: { 'c-probe': { from: 'probe/a', to: 'probe/b', kind: 'prereq' } } },
+    ai: { class: { c2: { probe: { result: '{}' } } }, chat: { c2: { probe: { 'q-probe': { answer: '確認用' } } } } } };
+  await mem.set('analytics', keep);
+  await mem.set('analytics/ai/class/c1/probe', { result: '{}' });
+  await mem.set('analytics/ai/chat/c1/probe', { 'q-probe': { answer: '確認用' } });
+  for (let i = 0; i < 2; i++) {
+    await repo.purgeClassAnalytics('c1');
+    assert.deepEqual(await mem.get('analytics'), keep);
+  }
+  assert.deepEqual(calls.update, Array.from({ length: 2 }, () => ['', {
+    'analytics/ai/class/c1': null, 'analytics/ai/chat/c1': null,
+  }]));
+  for (const bad of ['', 'bad/key', 'bad.key', null, undefined, 1]) await assert.rejects(repo.purgeClassAnalytics(bad), TypeError);
+  assert.equal(calls.update.length, 2);
+  await assert.rejects(createRepo({ update: async () => { throw new NetError('denied'); } }).purgeClassAnalytics('c1'), { code: 'denied' });
+});
+
+test('卒業: 生徒の分析の案を消し、ほかの生徒の案は残す', async () => {
+  const { repo, mem } = setup();
+  await mem.set('analytics/ai/student', { 's26-001': { probe: { result: '{}' } }, 's25-001': { probe: { result: '残す案' } } });
+  for (let i = 0; i < 2; i++) await repo.purgeStudent({ id: 's26-001', uid: null, classIds: [] });
+  assert.deepEqual(await mem.get('analytics/ai/student'), { 's25-001': { probe: { result: '残す案' } } });
 });
 
 test('クラスの理科の単元は、形を確かめて読み、保存・削除できる', async () => {

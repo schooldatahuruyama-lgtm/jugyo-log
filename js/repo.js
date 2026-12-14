@@ -646,9 +646,14 @@ export function createRepo(net) {
       await net.update('', patch);
     },
 
+    async purgeClassAnalytics(classId) {
+      const cid = key(classId);
+      await net.update('', { [`analytics/ai/class/${cid}`]: null, [`analytics/ai/chat/${cid}`]: null });
+    },
+
     async purgeStudent({ id, uid, classIds }, signal) {
       const sid = key(id);
-      const patch = {};
+      const patch = { [`analytics/ai/student/${sid}`]: null };
       for (const name of ['terms', 'marks', 'replyMarks', 'memberOf', 'initialPw', 'gen', 'students']) patch[`${name}/${sid}`] = null;
       for (const cid of classIds) patch[`members/${key(cid)}/${sid}`] = null;
       if (uid) {

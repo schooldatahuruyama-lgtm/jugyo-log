@@ -159,6 +159,11 @@ export async function runRulesProbe({ teacherRepo, teacherNet, issuer, makeStude
     const rikaLog = `rika/log/${uid}/probe_01`;
     const rikaValue = { v: 1, updatedAt: now(), json: '{}' };
     const rikaUpdate = { ...rikaValue, base: rikaValue.updatedAt, updatedAt: rikaValue.updatedAt + 1 };
+    const analyticsClass = `analytics/ai/class/${inId}/probe`;
+    const analyticsStudent = `analytics/ai/student/${sid}/probe`;
+    const analyticsLink = 'analytics/map/links/c-probe';
+    const analyticsValue = { createdAt: now(), model: 'probe', result: '{}' };
+    const linkValue = { from: 'probe/a', to: 'probe/b', kind: 'prereq' };
 
     const checks = [
       ['先生として aiSummaries を書く', 'ok', () => teacherNet.set(aiPath, aiSummary)],
@@ -309,6 +314,9 @@ export async function runRulesProbe({ teacherRepo, teacherNet, issuer, makeStude
       ['先生として rika/classUnit に数を書く', 'denied', () => teacherNet.set(`rika/classUnit/${inId}`, 1)],
       ['先生として無いクラスの rika/classUnit に書く', 'denied', () => teacherNet.set(`rika/classUnit/${PROBE_NO_CLASS}`, 'light')],
       ['先生として rika/classUnit 全体を読む', 'ok', () => teacherNet.get('rika/classUnit')],
+      ['生徒として analytics/ai/class の案を読む', 'denied', () => net.get(analyticsClass)],
+      ['生徒として analytics/ai/class の案を書く', 'denied', () => net.set(analyticsClass, analyticsValue)],
+      ['生徒として analytics/map を読む', 'denied', () => net.get('analytics/map')],
       ['先生として消していない生徒の records を消す', 'denied', () => teacherNet.remove(ownRecord)],
       ['生徒として removed/自分 を読む', 'denied', () => net.get(`removed/${sid}`)],
       ['生徒として removed/自分 を書く', 'denied', () => {
@@ -345,6 +353,15 @@ export async function runRulesProbe({ teacherRepo, teacherNet, issuer, makeStude
       ['先生として完全削除中の生徒に accounts を結びつける', 'denied', () => teacherNet.set(`accounts/${uid}`, sid)],
       ['先生として purging だけを外す', 'denied', () => teacherNet.set(`removed/${sid}`, { uid, removedAt: now() })],
       ['先生として purging のある removed を丸ごと消す', 'ok', () => teacherNet.remove(`removed/${sid}`)],
+      ['先生として analytics/ai/class の案を書く', 'ok', () => teacherNet.set(analyticsClass, analyticsValue)],
+      ['先生として analytics/ai/class の案を読む', 'ok', () => teacherNet.get(analyticsClass)],
+      ['先生として余分な欄のある analytics/ai/class の案を書く', 'denied', () => teacherNet.set(analyticsClass, { ...analyticsValue, extra: true })],
+      ['先生として analytics/ai/class の案を消す', 'ok', () => teacherNet.remove(analyticsClass)],
+      ['先生として analytics/ai/student の案を書く', 'ok', () => teacherNet.set(analyticsStudent, analyticsValue)],
+      ['先生として analytics/ai/student の案を消す', 'ok', () => teacherNet.remove(analyticsStudent)],
+      ['先生として analytics/map のリンクを書く', 'ok', () => teacherNet.set(analyticsLink, linkValue)],
+      ['先生として kind が x の analytics/map のリンクを書く', 'denied', () => teacherNet.set(analyticsLink, { ...linkValue, kind: 'x' })],
+      ['先生として analytics/map のリンクを消す', 'ok', () => teacherNet.remove(analyticsLink)],
     ];
     for (const [label, expect, fn] of checks) {
       const got = await attempt(fn);
@@ -459,8 +476,10 @@ export async function runRulesProbe({ teacherRepo, teacherNet, issuer, makeStude
     // 単元の規則が古くても、ほかの片付けと今回の確認は続ける。
     const unitsResult = await attempt(() => teacherNet.update('', unitPatch));
     if (unitsResult !== 'ok') leftoversFailed = true;
+    const analyticsResult = await removeAnalytics(old.map((c) => c.id));
+    if (analyticsResult !== 'ok') leftoversFailed = true;
     // 通信失敗などでは、単元を次回も見つけられるようクラス・授業・所属を残す。
-    if (unitsResult === 'error') {
+    if (unitsResult === 'error' || analyticsResult === 'error') {
       keepLeftoverMemberships = true;
       return;
     }
@@ -472,6 +491,7 @@ export async function runRulesProbe({ teacherRepo, teacherNet, issuer, makeStude
     const unitPatch = { [`rika/classUnit/${PROBE_NO_CLASS}`]: null };
     if (classesMade) for (const { classId } of targets) unitPatch[`rika/classUnit/${classId}`] = null;
     const unitsResult = await attempt(() => teacherNet.update('', unitPatch));
+    const analyticsResult = classesMade ? await removeAnalytics(targets.map((t) => t.classId)) : 'ok';
     let ok = true;
     try {
       const patch = {};
@@ -484,7 +504,7 @@ export async function runRulesProbe({ teacherRepo, teacherNet, issuer, makeStude
         }
       }
       // 生徒の片付けや単元の通信に失敗したときは、次の回に必要なクラス・授業・所属を残す。
-      if (classesMade && recordsRemoved && unitsResult !== 'error') {
+      if (classesMade && recordsRemoved && unitsResult !== 'error' && analyticsResult !== 'error') {
         for (const { classId: id, lessonId } of targets) {
           patch[`classes/${id}`] = null;
           patch[`members/${id}`] = null;
@@ -505,7 +525,14 @@ export async function runRulesProbe({ teacherRepo, teacherNet, issuer, makeStude
     } catch {
       ok = false;
     }
-    return ok && unitsResult === 'ok';
+    return ok && unitsResult === 'ok' && analyticsResult === 'ok';
+  }
+
+  // 古い規則で拒否されても、授業やアカウントの片付けを続けられるよう別に送る。
+  async function removeAnalytics(classIds) {
+    const patch = { [`analytics/ai/student/${sid}/probe`]: null, 'analytics/map/links/c-probe': null };
+    for (const classId of classIds) patch[`analytics/ai/class/${classId}/probe`] = null;
+    return attempt(() => teacherNet.update('', patch));
   }
 
   // 理科クエストの記録は生徒から消せないので、先生として uid ごとに片付ける。

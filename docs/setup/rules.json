@@ -343,6 +343,101 @@
         }
       }
     },
+    "analytics": {
+      ".read": "auth != null && root.child('teacherList').child(auth.uid).val() === true",
+      ".write": "auth != null && root.child('teacherList').child(auth.uid).val() === true",
+      ".validate": "newData.hasChildren()",
+      "map": {
+        ".validate": "newData.hasChildren()",
+        "links": {
+          ".validate": "newData.hasChildren()",
+          "$id": {
+            ".validate": "$id.matches(/^c-[a-z0-9]{1,60}$/) && newData.hasChildren(['from','to','kind'])",
+            "from": { ".validate": "newData.isString() && newData.val().matches(/^[a-z0-9-]{1,40}\\/[a-z0-9-]{1,60}$/)" },
+            "to": { ".validate": "newData.isString() && newData.val().matches(/^[a-z0-9-]{1,40}\\/[a-z0-9-]{1,60}$/)" },
+            "kind": { ".validate": "newData.val() === 'prereq' || newData.val() === 'related' || newData.val() === 'advanced'" },
+            "by": { ".validate": "newData.isString()" },
+            "updatedAt": { ".validate": "newData.isNumber()" },
+            "$other": { ".validate": false }
+          }
+        },
+        "removed": {
+          ".validate": "newData.hasChildren()",
+          "$id": { ".validate": "$id.matches(/^b-[a-z0-9~-]+$/) && newData.val() === true" }
+        },
+        "unitOf": {
+          ".validate": "newData.hasChildren()",
+          "$unitId": { ".validate": "$unitId.length <= 100 && newData.isString() && newData.val().matches(/^[a-z0-9-]{1,40}$/)" }
+        },
+        "$other": { ".validate": false }
+      },
+      "ai": {
+        ".validate": "newData.hasChildren()",
+        "class": {
+          ".validate": "newData.hasChildren()",
+          "$classId": {
+            ".validate": "$classId.length <= 100 && newData.hasChildren()",
+            "$unitId": {
+              ".validate": "$unitId.length <= 100 && newData.hasChildren(['createdAt','model','result'])",
+              "createdAt": { ".validate": "newData.isNumber()" },
+              "model": { ".validate": "newData.isString() && newData.val().length <= 100" },
+              "result": { ".validate": "newData.isString() && newData.val().length <= 60000" },
+              "review": {
+                ".validate": "newData.hasChildren()",
+                "$key": {
+                  ".validate": "$key.matches(/^[a-z]{1,20}-[0-9]{1,2}$/) && newData.hasChildren(['state'])",
+                  "state": { ".validate": "newData.val() === 'adopted' || newData.val() === 'rejected'" },
+                  "note": { ".validate": "newData.isString() && newData.val().length <= 200" },
+                  "$other": { ".validate": false }
+                }
+              },
+              "$other": { ".validate": false }
+            }
+          }
+        },
+        "student": {
+          ".validate": "newData.hasChildren()",
+          "$sid": {
+            ".validate": "$sid.length <= 100 && newData.hasChildren()",
+            "$unitId": {
+              ".validate": "$unitId.length <= 100 && newData.hasChildren(['createdAt','model','result'])",
+              "createdAt": { ".validate": "newData.isNumber()" },
+              "model": { ".validate": "newData.isString() && newData.val().length <= 100" },
+              "result": { ".validate": "newData.isString() && newData.val().length <= 60000" },
+              "review": {
+                ".validate": "newData.hasChildren()",
+                "$key": {
+                  ".validate": "$key.matches(/^[a-z]{1,20}-[0-9]{1,2}$/) && newData.hasChildren(['state'])",
+                  "state": { ".validate": "newData.val() === 'adopted' || newData.val() === 'rejected'" },
+                  "note": { ".validate": "newData.isString() && newData.val().length <= 200" },
+                  "$other": { ".validate": false }
+                }
+              },
+              "$other": { ".validate": false }
+            }
+          }
+        },
+        "chat": {
+          ".validate": "newData.hasChildren()",
+          "$classId": {
+            ".validate": "$classId.length <= 100 && newData.hasChildren()",
+            "$unitId": {
+              ".validate": "$unitId.length <= 100 && newData.hasChildren()",
+              "$id": {
+                ".validate": "$id.matches(/^q-[a-z0-9]{1,40}$/) && newData.hasChildren(['at','question','answer'])",
+                "at": { ".validate": "newData.isNumber()" },
+                "question": { ".validate": "newData.isString() && newData.val().length <= 500" },
+                "answer": { ".validate": "newData.isString() && newData.val().length <= 60000" },
+                "$other": { ".validate": false }
+              }
+            }
+          }
+        },
+        "$other": { ".validate": false }
+      },
+      "manual": { ".validate": true },
+      "$other": { ".validate": false }
+    },
     "removed": {
       ".read": "auth != null && root.child('teacherList').child(auth.uid).val() === true",
       ".write": "auth != null && root.child('teacherList').child(auth.uid).val() === true",

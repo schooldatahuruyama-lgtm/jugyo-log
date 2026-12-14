@@ -59,8 +59,9 @@ test('ファイル、授業の記録、生徒、removed の順。返事だけの
   const positions = h.calls.map(([kind, value]) => kind === 'files' ? kind
     : Object.keys(value).some((p) => p.endsWith('/purging')) ? 'purging'
     : Object.keys(value).some((p) => p.startsWith('records/')) ? 'lesson'
-      : Object.keys(value).some((p) => p.startsWith('students/')) ? 'student' : 'removed');
-  assert.deepEqual(positions, ['purging', 'lesson', 'files', 'files', 'lesson', 'student', 'removed', 'student', 'removed']);
+      : Object.keys(value).some((p) => p.startsWith('students/')) ? 'student'
+        : Object.keys(value).some((p) => p.startsWith('analytics/ai/class/')) ? 'analytics' : 'removed');
+  assert.deepEqual(positions, ['purging', 'analytics', 'lesson', 'files', 'files', 'lesson', 'student', 'removed', 'student', 'removed']);
   assert.equal(await h.mem.get(`records/c1/l1/${sid}`), null);
   assert.equal(await h.mem.get(`replies/c1/l2/${sid}`), null);
   assert.equal(await h.mem.get('aiSummaries'), null);
@@ -136,7 +137,7 @@ test('61 人のクラスでも GAS の上限内で分け、同じファイルは
     listMemberOf: async () => Object.fromEntries(students.map(({ id }) => [id, ['c1']])),
     listLessons: async () => [{ id: 'l1' }], listRecords: async () => records,
     purgeLessonRecords: async (...args) => calls.push(['records', ...args]),
-    purgeStudent: async () => {},
+    purgeStudent: async () => {}, purgeClassAnalytics: async () => {},
   };
   const files = { trashStudents: async (ids, owners) => {
     assert.ok(ids.length <= 20 && owners.length <= 60);
@@ -293,4 +294,125 @@ test('印を読み取れなければ削除を進めず、記録と台帳を残�
   assert.ok(await h.mem.get(`students/${sid}`));
   assert.equal(await h.mem.get(`removed/${sid}/purging`), true);
   assert.equal(h.calls.length, 1);
+});
+
+test('分析の案と質問は関係するクラスの授業の前に一度消す。授業がないクラスも含む', async () => {
+  const h = setup();
+  await h.mem.set('classes/c2', { year: 2027 });
+  await h.mem.set('lessons/c2/l1', { createdAt: 1 });
+  await h.mem.set(`records/c2/l1/${sid}`, { attachments: [{ fileId: 'photo-c2' }] });
+  await h.mem.set('classes/empty', { year: 2026 });
+  await h.mem.set(`memberOf/${sid}/empty`, true);
+  await h.mem.set('classes/unrelated', { year: 2026 });
+  const ai = { probe: { createdAt: 1, model: 'probe', result: '{}' } };
+  for (const cid of ['c1', 'c2', 'empty', 'unrelated']) {
+    await h.mem.set(`analytics/ai/class/${cid}`, ai);
+    await h.mem.set(`analytics/ai/chat/${cid}`, { probe: { 'q-probe': { at: 1, question: '確認用', answer: '{}' } } });
+  }
+  await h.mem.set(`analytics/ai/student/${sid}`, ai);
+  await h.mem.set('analytics/map/unitOf/probe', 'light');
+  const calls = [];
+  const repo = { ...h.repo,
+    listRecords: async (...args) => { calls.push(['records', args[0]]); return h.repo.listRecords(...args); },
+    purgeLessonRecords: async (...args) => { calls.push(['lesson', args[0]]); return h.repo.purgeLessonRecords(...args); },
+    purgeClassAnalytics: async (cid) => { calls.push(['analytics', cid]); return h.repo.purgeClassAnalytics(cid); },
+  };
+  const files = { trashStudents: async (...args) => {
+    const cid = args[0].includes('photo-c2') ? 'c2' : 'c1';
+    calls.push(['files', cid]);
+    return h.files.trashStudents(...args);
+  } };
+  await purgeCohort({ ...h, repo, files });
+  for (const cid of ['c1', 'c2', 'empty']) {
+    assert.equal(calls.filter(([kind, id]) => kind === 'analytics' && id === cid).length, 1);
+    const position = calls.findIndex(([kind, id]) => kind === 'analytics' && id === cid);
+    assert.ok(calls.every(([kind, id], i) => kind === 'analytics' || id !== cid || i > position));
+    assert.equal(await h.mem.get(`analytics/ai/class/${cid}`), null);
+    assert.equal(await h.mem.get(`analytics/ai/chat/${cid}`), null);
+  }
+  assert.ok(!calls.some(([, cid]) => cid === 'unrelated'));
+  assert.deepEqual(await h.mem.get('analytics/ai/class/unrelated'), ai);
+  assert.ok(await h.mem.get('analytics/ai/chat/unrelated'));
+  assert.equal(await h.mem.get(`analytics/ai/student/${sid}`), null);
+  assert.equal(await h.mem.get('analytics/map/unitOf/probe'), 'light');
+  await purgeCohort({ ...h, repo });
+});
+
+test('授業の片付け前に停止したら分析を呼ばず、記録とファイルを残す', async () => {
+  const h = setup();
+  await h.mem.set('analytics/ai/class/c1/probe', { result: '{}' });
+  const controller = new AbortController();
+  const repo = { ...h.repo, purgeClassAnalytics: async () => assert.fail('停止後に分析を消してはいけない') };
+  const onProgress = (p) => { if (p.phase === 'lessons') controller.abort(); };
+  await assert.rejects(purgeCohort({ ...h, repo, onProgress, signal: controller.signal }), { name: 'AbortError' });
+  assert.ok(await h.mem.get('analytics/ai/class/c1/probe'));
+  assert.ok(await h.mem.get(`records/c1/l1/${sid}`));
+  assert.ok(!h.calls.some(([kind]) => kind === 'files'));
+  assert.ok(await h.mem.get(`students/${sid}`));
+  await purgeCohort(h);
+  assert.equal(await h.mem.get('analytics/ai/class/c1'), null);
+});
+
+for (const stop of ['analytics', 'records']) test(`記録だけで見つけたクラスで ${stop} の削除直後に停止しても、再開で取り残さない`, async () => {
+  const h = setup();
+  await h.repo.saveMembers('c1', { remove: [sid] });
+  for (const { id } of h.cohort.purgeable) {
+    assert.deepEqual(await h.repo.listStudentIndex(id), []);
+    assert.ok(!(await h.repo.listMemberOf())[id]?.includes('c1'));
+  }
+  await h.mem.set('analytics/ai/class/c1/probe', { result: '{}' });
+  await h.mem.set('analytics/ai/chat/c1/probe', { 'q-probe': { answer: '{}' } });
+  const controller = new AbortController();
+  const calls = [];
+  const repo = { ...h.repo,
+    purgeClassAnalytics: async (cid) => {
+      calls.push(['analytics', cid]);
+      await h.repo.purgeClassAnalytics(cid);
+      if (stop === 'analytics') controller.abort();
+    },
+    purgeLessonRecords: async (...args) => {
+      calls.push(['lesson', args[0], args[1]]);
+      await h.repo.purgeLessonRecords(...args);
+      if (stop === 'records' && args[1] === 'l1') controller.abort();
+    },
+  };
+  await assert.rejects(purgeCohort({ ...h, repo, signal: controller.signal }), { name: 'AbortError' });
+  assert.equal(await h.mem.get('analytics/ai/class/c1'), null);
+  assert.equal(await h.mem.get('analytics/ai/chat/c1'), null);
+  assert.ok(await h.mem.get(`students/${sid}`));
+  if (stop === 'analytics') {
+    assert.ok(await h.mem.get(`records/c1/l1/${sid}`));
+    assert.deepEqual(calls, [['analytics', 'c1']]);
+    assert.ok(!h.calls.some(([kind]) => kind === 'files'));
+  } else {
+    assert.equal(await h.mem.get(`records/c1/l1/${sid}`), null);
+    assert.equal(await h.mem.get('replies'), null);
+  }
+  const group = cohorts({ students: await h.repo.listStudents(), removed: await h.repo.listRemoved(), now: 30 * 86400000, graceDays: 30 })[0];
+  const result = await purgeCohort({ ...h, repo, cohort: group });
+  assert.deepEqual(result, { students: 2, files: stop === 'analytics' ? 2 : 0, unknownFiles: 0 });
+  assert.equal(calls.filter(([kind]) => kind === 'analytics').length, stop === 'analytics' ? 2 : 1);
+  assert.equal(await h.mem.get(`records/c1/l1/${sid}`), null);
+  assert.equal(await h.mem.get('replies'), null);
+  assert.equal(await h.mem.get('aiSummaries'), null);
+  assert.equal(await h.mem.get('students'), null);
+  assert.equal(await h.mem.get('removed'), null);
+  assert.equal(await h.mem.get('analytics/ai/class/c1'), null);
+  assert.equal(await h.mem.get('analytics/ai/chat/c1'), null);
+});
+
+for (const code of ['denied', 'network']) test(`分析の削除の ${code} はそのまま返し、授業に進まず生徒の台帳も残す`, async () => {
+  const h = setup();
+  const repo = { ...h.repo,
+    purgeClassAnalytics: async () => { throw new NetError(code); },
+    listRecords: async () => assert.fail('分析の削除に失敗したら授業に進んではいけない'),
+    purgeLessonRecords: async () => assert.fail('分析の削除に失敗したら記録を消してはいけない'),
+  };
+  await assert.rejects(purgeCohort({ ...h, repo }), { code });
+  assert.ok(!h.calls.some(([kind]) => kind === 'files'));
+  assert.ok(await h.mem.get(`records/c1/l1/${sid}`));
+  assert.ok(await h.mem.get(`replies/c1/l2/${sid}`));
+  assert.ok(await h.mem.get('aiSummaries'));
+  assert.ok(await h.mem.get(`students/${sid}`));
+  assert.ok(await h.mem.get(`removed/${sid}`));
 });
