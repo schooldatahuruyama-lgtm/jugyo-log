@@ -1,0 +1,86 @@
+{
+  "classId": "ErpfdXa7R5Ek",
+  "today": "2026-12-14",
+  "teacherPaths": [
+    "units/DummyUnitLight1",
+    "lessons/ErpfdXa7R5Ek/DummyLesson01",
+    "lessons/ErpfdXa7R5Ek/DummyLesson02",
+    "lessons/ErpfdXa7R5Ek/DummyLesson03",
+    "students/s99-001/createdAt",
+    "students/s99-001/uid",
+    "members/ErpfdXa7R5Ek/s99-001",
+    "memberOf/s99-001/ErpfdXa7R5Ek",
+    "students/s99-002/createdAt",
+    "students/s99-002/uid",
+    "members/ErpfdXa7R5Ek/s99-002",
+    "memberOf/s99-002/ErpfdXa7R5Ek",
+    "students/s99-003/createdAt",
+    "students/s99-003/uid",
+    "members/ErpfdXa7R5Ek/s99-003",
+    "memberOf/s99-003/ErpfdXa7R5Ek",
+    "students/s99-004/createdAt",
+    "students/s99-004/uid",
+    "members/ErpfdXa7R5Ek/s99-004",
+    "memberOf/s99-004/ErpfdXa7R5Ek",
+    "students/s99-005/createdAt",
+    "students/s99-005/uid",
+    "members/ErpfdXa7R5Ek/s99-005",
+    "memberOf/s99-005/ErpfdXa7R5Ek",
+    "students/s99-006/createdAt",
+    "students/s99-006/uid",
+    "members/ErpfdXa7R5Ek/s99-006",
+    "memberOf/s99-006/ErpfdXa7R5Ek",
+    "students/s99-007/createdAt",
+    "students/s99-007/uid",
+    "members/ErpfdXa7R5Ek/s99-007",
+    "memberOf/s99-007/ErpfdXa7R5Ek"
+  ],
+  "importPaths": [
+    {
+      "path": "records/ErpfdXa7R5Ek/DummyLesson01",
+      "file": "records-DummyLesson01.json"
+    },
+    {
+      "path": "records/ErpfdXa7R5Ek/DummyLesson02",
+      "file": "records-DummyLesson02.json"
+    },
+    {
+      "path": "records/ErpfdXa7R5Ek/DummyLesson03",
+      "file": "records-DummyLesson03.json"
+    },
+    {
+      "path": "rika/log/dummy-uid-001",
+      "file": "rika-log-dummy-uid-001.json"
+    },
+    {
+      "path": "rika/log/dummy-uid-002",
+      "file": "rika-log-dummy-uid-002.json"
+    },
+    {
+      "path": "rika/log/dummy-uid-003",
+      "file": "rika-log-dummy-uid-003.json"
+    },
+    {
+      "path": "rika/log/dummy-uid-004",
+      "file": "rika-log-dummy-uid-004.json"
+    },
+    {
+      "path": "rika/log/dummy-uid-005",
+      "file": "rika-log-dummy-uid-005.json"
+    },
+    {
+      "path": "rika/log/dummy-uid-006",
+      "file": "rika-log-dummy-uid-006.json"
+    },
+    {
+      "path": "rika/log/dummy-uid-007",
+      "file": "rika-log-dummy-uid-007.json"
+    }
+  ],
+  "counts": {
+    "students": 7,
+    "lessons": 3,
+    "records": 18,
+    "answers": 133
+  }
+}

@@ -1,0 +1,56 @@
+{
+  "units/DummyUnitLight1": {
+    "year": 2026,
+    "name": "光の世界",
+    "order": 900
+  },
+  "lessons/ErpfdXa7R5Ek/DummyLesson01": {
+    "date": "2026-11-24",
+    "title": "（ダミー）光の進み方と反射",
+    "unitId": "DummyUnitLight1",
+    "createdAt": 1795478400000,
+    "updatedAt": 1795478400000
+  },
+  "lessons/ErpfdXa7R5Ek/DummyLesson02": {
+    "date": "2026-12-01",
+    "title": "（ダミー）光の屈折",
+    "unitId": "DummyUnitLight1",
+    "createdAt": 1796083200000,
+    "updatedAt": 1796083200000
+  },
+  "lessons/ErpfdXa7R5Ek/DummyLesson03": {
+    "date": "2026-12-08",
+    "title": "（ダミー）凸レンズと像",
+    "unitId": "DummyUnitLight1",
+    "createdAt": 1796688000000,
+    "updatedAt": 1796688000000
+  },
+  "students/s99-001/createdAt": 1794873600000,
+  "students/s99-001/uid": "dummy-uid-001",
+  "members/ErpfdXa7R5Ek/s99-001": 4,
+  "memberOf/s99-001/ErpfdXa7R5Ek": true,
+  "students/s99-002/createdAt": 1794873600000,
+  "students/s99-002/uid": "dummy-uid-002",
+  "members/ErpfdXa7R5Ek/s99-002": 5,
+  "memberOf/s99-002/ErpfdXa7R5Ek": true,
+  "students/s99-003/createdAt": 1794873600000,
+  "students/s99-003/uid": "dummy-uid-003",
+  "members/ErpfdXa7R5Ek/s99-003": 6,
+  "memberOf/s99-003/ErpfdXa7R5Ek": true,
+  "students/s99-004/createdAt": 1794873600000,
+  "students/s99-004/uid": "dummy-uid-004",
+  "members/ErpfdXa7R5Ek/s99-004": 7,
+  "memberOf/s99-004/ErpfdXa7R5Ek": true,
+  "students/s99-005/createdAt": 1794873600000,
+  "students/s99-005/uid": "dummy-uid-005",
+  "members/ErpfdXa7R5Ek/s99-005": 8,
+  "memberOf/s99-005/ErpfdXa7R5Ek": true,
+  "students/s99-006/createdAt": 1794873600000,
+  "students/s99-006/uid": "dummy-uid-006",
+  "members/ErpfdXa7R5Ek/s99-006": 9,
+  "memberOf/s99-006/ErpfdXa7R5Ek": true,
+  "students/s99-007/createdAt": 1794873600000,
+  "students/s99-007/uid": "dummy-uid-007",
+  "members/ErpfdXa7R5Ek/s99-007": 10,
+  "memberOf/s99-007/ErpfdXa7R5Ek": true
+}

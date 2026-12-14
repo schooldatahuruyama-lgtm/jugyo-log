@@ -195,7 +195,7 @@ test('analytics 以外の規則は追加前と文字単位で同じ', () => {
   const start = text.indexOf('    "analytics": {');
   const end = text.indexOf('\n    "removed": {', start) + 1;
   assert.ok(start >= 0 && end > start);
-  const before = text.slice(0, start) + text.slice(end);
+  const before = (text.slice(0, start) + text.slice(end)).replace(/\r\n/g, '\n');
   assert.equal(createHash('sha256').update(before).digest('hex'),
     '2fa5f6770292a68962929dca279322acf5300417a70caf36410a3f9b9674c1cf');
 });

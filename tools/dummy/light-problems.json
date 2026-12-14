@@ -1,0 +1,254 @@
+{
+  "unit": {
+    "id": "light",
+    "title": "光の世界"
+  },
+  "groups": [
+    {
+      "key": "light/straight",
+      "conceptId": "straight",
+      "title": "光の直進",
+      "main": [
+        "straight-1-p1",
+        "straight-1-p2",
+        "straight-1-p3",
+        "straight-1-p4",
+        "straight-1-p5",
+        "straight-2-p1",
+        "straight-2-p2",
+        "straight-2-p3",
+        "straight-2-p4",
+        "straight-2-p5",
+        "light-mp1-p1"
+      ],
+      "retry": [
+        "straight-1-r1",
+        "straight-1-r2",
+        "straight-1-r3",
+        "straight-2-r1",
+        "straight-2-r2",
+        "straight-2-r3",
+        "light-mp1-r3"
+      ],
+      "check": [
+        "straight-k1",
+        "straight-k2",
+        "straight-k3"
+      ]
+    },
+    {
+      "key": "light/reflect-law",
+      "conceptId": "reflect-law",
+      "title": "反射の法則",
+      "main": [
+        "reflect-1-p1",
+        "reflect-1-p2",
+        "reflect-1-p3",
+        "reflect-1-p4",
+        "reflect-1-p5",
+        "light-mp1-p2",
+        "light-mp1-p3",
+        "light-mp1-p4",
+        "light-mp1-p5",
+        "light-kq1-p1",
+        "light-kq1-p2"
+      ],
+      "retry": [
+        "reflect-1-r1",
+        "reflect-1-r2",
+        "reflect-1-r3",
+        "light-mp1-r1",
+        "light-mp1-r2",
+        "light-kq1-r1",
+        "light-kq1-r5"
+      ],
+      "check": [
+        "reflect-law-k1",
+        "reflect-law-k2",
+        "reflect-law-k3"
+      ]
+    },
+    {
+      "key": "light/mirror-image",
+      "conceptId": "mirror-image",
+      "title": "鏡に映る像",
+      "main": [
+        "reflect-2-p1",
+        "reflect-2-p2",
+        "reflect-2-p3",
+        "reflect-2-p4",
+        "reflect-2-p5",
+        "light-dr1-p1",
+        "light-dr1-p2"
+      ],
+      "retry": [
+        "reflect-2-r1",
+        "reflect-2-r2",
+        "reflect-2-r3",
+        "light-dr1-r1",
+        "light-dr1-r2"
+      ],
+      "check": [
+        "mirror-image-k1",
+        "mirror-image-k2",
+        "mirror-image-k3"
+      ]
+    },
+    {
+      "key": "light/refract-dir",
+      "conceptId": "refract-dir",
+      "title": "屈折の向き",
+      "main": [
+        "refract-1-p1",
+        "refract-1-p2",
+        "refract-1-p3",
+        "refract-1-p4",
+        "refract-1-p5",
+        "light-mp2-p1",
+        "light-mp2-p2",
+        "light-mp2-p3",
+        "light-dr1-p3",
+        "light-dr1-p4",
+        "light-kq1-p3"
+      ],
+      "retry": [
+        "refract-1-r1",
+        "refract-1-r2",
+        "refract-1-r3",
+        "light-mp2-r1",
+        "light-mp2-r2",
+        "light-dr1-r3",
+        "light-dr1-r4",
+        "light-kq1-r2",
+        "light-kq1-r3"
+      ],
+      "check": [
+        "refract-dir-k1",
+        "refract-dir-k2",
+        "refract-dir-k3"
+      ]
+    },
+    {
+      "key": "light/refract-view",
+      "conceptId": "refract-view",
+      "title": "屈折による見え方",
+      "main": [
+        "refract-2-p1",
+        "refract-2-p2",
+        "refract-2-p3",
+        "light-mp2-p4",
+        "light-mp2-p5"
+      ],
+      "retry": [
+        "refract-2-r1",
+        "refract-2-r2",
+        "refract-2-r3",
+        "light-mp2-r3"
+      ],
+      "check": [
+        "refract-view-k1",
+        "refract-view-k2",
+        "refract-view-k3"
+      ]
+    },
+    {
+      "key": "light/total-reflect",
+      "conceptId": "total-reflect",
+      "title": "全反射",
+      "main": [
+        "refract-2-p4",
+        "refract-2-p5",
+        "light-dr1-p5",
+        "light-kq1-p4",
+        "light-kq1-p5"
+      ],
+      "retry": [
+        "refract-2-r4",
+        "refract-2-r5",
+        "refract-2-r6",
+        "light-dr1-r5",
+        "light-dr1-r6",
+        "light-kq1-r4",
+        "light-kq1-r6"
+      ],
+      "check": [
+        "total-reflect-k1",
+        "total-reflect-k2",
+        "total-reflect-k3"
+      ]
+    },
+    {
+      "key": "light/focus",
+      "conceptId": "focus",
+      "title": "焦点",
+      "main": [
+        "lens-1-p1",
+        "lens-1-p2",
+        "lens-1-p3",
+        "lens-1-p4",
+        "lens-1-p5",
+        "light-mp3-p1",
+        "light-mp4-p2",
+        "light-dr2-p1",
+        "light-dr2-p4"
+      ],
+      "retry": [
+        "lens-1-r1",
+        "lens-1-r2",
+        "lens-1-r3",
+        "light-mp3-r1",
+        "light-mp3-r2",
+        "light-dr2-r1"
+      ],
+      "check": [
+        "focus-k1",
+        "focus-k2",
+        "focus-k3"
+      ]
+    },
+    {
+      "key": "light/lens-image",
+      "conceptId": "lens-image",
+      "title": "レンズの像",
+      "main": [
+        "lens-2-p1",
+        "lens-2-p2",
+        "lens-2-p3",
+        "lens-2-p4",
+        "lens-2-p5",
+        "light-mp3-p2",
+        "light-mp3-p3",
+        "light-mp3-p4",
+        "light-mp3-p5",
+        "light-mp4-p1",
+        "light-mp4-p3",
+        "light-mp4-p4",
+        "light-mp4-p5",
+        "light-dr2-p2",
+        "light-dr2-p3",
+        "light-dr2-p5"
+      ],
+      "retry": [
+        "lens-2-r1",
+        "lens-2-r2",
+        "lens-2-r3",
+        "light-mp3-r3",
+        "light-mp3-r4",
+        "light-mp4-r1",
+        "light-mp4-r2",
+        "light-mp4-r3",
+        "light-mp4-r4",
+        "light-mp4-r5",
+        "light-dr2-r2",
+        "light-dr2-r3"
+      ],
+      "check": [
+        "lens-image-k1",
+        "lens-image-k2",
+        "lens-image-k3",
+        "lens-image-k4",
+        "lens-image-k5"
+      ]
+    }
+  ]
+}
