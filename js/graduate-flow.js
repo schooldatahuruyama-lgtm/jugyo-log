@@ -52,6 +52,7 @@ export async function purgeCohort({ repo, files, cohort, batch = 20, allowUnknow
     doneLessons: 0, totalLessons: 0, doneStudents: 0, totalStudents: students.length };
   onProgress({ ...progress });
   const lessons = [];
+  const involvedClasses = [];
   for (const { id: classId } of classes) {
     const list = await communicate(() => repo.listLessons(classId));
     const scanned = [];
@@ -60,6 +61,7 @@ export async function purgeCohort({ repo, files, cohort, batch = 20, allowUnknow
       scanned.push({ classId, lessonId: lesson.id, hasRecords: recordIds.some((id) => targets.has(id)) });
     }
     if (memberClasses.has(classId) || indexedClasses.has(classId) || scanned.some((lesson) => lesson.hasRecords)) {
+      involvedClasses.push(classId);
       // 名簿から外れた生徒の最後の記録を消しても、再開時に返事だけの授業が取り残されない順にする。
       lessons.push(...scanned.filter((lesson) => !lesson.hasRecords), ...scanned.filter((lesson) => lesson.hasRecords));
     }
@@ -70,6 +72,10 @@ export async function purgeCohort({ repo, files, cohort, batch = 20, allowUnknow
   progress.totalLessons = lessons.length;
   onProgress({ ...progress });
   let trashed = 0, unknownFiles = 0;
+  // 記録だけで見つけたクラスを再開時に見失う前に、分析の案と質問を消す。
+  for (const classId of involvedClasses) {
+    await communicate(() => repo.purgeClassAnalytics(classId));
+  }
   for (const { classId, lessonId, hasRecords } of lessons) {
     const records = hasRecords ? await communicate(() => repo.listRecords(classId, lessonId)) : {};
     // GAS の studentIds の上限は 60 人。持ち主を確かめる対象も分ける。
