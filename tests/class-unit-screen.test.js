@@ -65,6 +65,84 @@ function checkProgressLinks(root) {
   }
 }
 
+function analyticsEntry(root, href = CONFIG.analytics.url) {
+  const sections = byClass(root, 'analytics-link');
+  assert.equal(sections.length, 1);
+  const section = sections[0];
+  assert.equal(section.tagName, 'section');
+  assert.equal(all(section, (node) => node.tagName === 'h2')[0].textContent, '理科学習分析');
+  assert.equal(all(section, (node) => node.tagName === 'p')[0].textContent,
+    'クラスの理解のようす・復習問題・AI への質問を見られます。別のタブで開きます。');
+  const main = byClass(root, 'page-main')[0];
+  assert.equal(main.children[main.children.indexOf(section) + 1], byClass(root, 'rules-link')[0]);
+  const links = all(root, (node) => node.tagName === 'a' && node.textContent === '理科学習分析を開く');
+  assert.equal(links.length, 1);
+  assert.ok(section.contains(links[0]));
+  assert.ok(links[0].classList.contains('btn'));
+  assert.equal(links[0].getAttribute('href'), href);
+  assert.equal(links[0].getAttribute('target'), '_blank');
+  assert.equal(links[0].getAttribute('rel'), 'noopener noreferrer');
+  assert.equal(new URL(href).search, '');
+  assert.equal(new URL(href).hash, '');
+  return section;
+}
+
+test('先生: 理科学習分析の入口は読みこみ前後・一覧の再描画・画面の作り直しでも規則の上に 1 つ出る', async (t) => {
+  const gate = deferred();
+  const h = setup(t, true, { listClasses: () => gate.promise, renameClass: async () => {} });
+  const section = analyticsEntry(h.root);
+  await settle();
+  assert.equal(analyticsEntry(h.root), section);
+  gate.resolve(classes); await settle();
+  assert.equal(analyticsEntry(h.root), section);
+  buttons(h.root, '名前を変える')[0].click(); form(h.root).fire('submit'); await settle();
+  assert.equal(analyticsEntry(h.root), section);
+  h.open(); analyticsEntry(h.root); await settle(); analyticsEntry(h.root);
+});
+
+test('先生: 理科学習分析には設定のクエリやフラグメントもクラス・生徒の ID も渡さない', async (t) => {
+  const original = CONFIG.analytics;
+  t.after(() => { CONFIG.analytics = original; });
+  CONFIG.analytics = { url: 'https://example.com/analytics/?class=TestClass&student=TestStudent#home' };
+  const h = setup(t, true); await settle();
+  analyticsEntry(h.root, 'https://example.com/analytics/');
+});
+
+for (const [label, analytics] of [['設定なし', undefined], ['URL なし', {}], ['空', { url: '' }],
+  ['空白', { url: ' \t\n ' }], ['文字列でない', { url: 123 }], ['HTTP', { url: 'http://example.com/' }],
+  ['不正な URL', { url: 'not a url' }], ['認証情報つき', { url: 'https://user:pass@example.com/' }],
+  ['長すぎる URL', { url: 'https://example.com/' + 'a'.repeat(100000) }]]) {
+  test(`先生: 理科学習分析が${label}のときは節を出さず、クラスと規則は出す`, async (t) => {
+    const original = CONFIG.analytics;
+    t.after(() => { CONFIG.analytics = original; });
+    if (analytics === undefined) delete CONFIG.analytics; else CONFIG.analytics = analytics;
+    const h = setup(t, true);
+    assert.equal(byClass(h.root, 'analytics-link').length, 0);
+    await settle();
+    assert.equal(byClass(h.root, 'analytics-link').length, 0);
+    assert.doesNotMatch(h.root.textContent, /理科学習分析/);
+    assert.equal(byClass(h.root, 'class-row').length, classes.length);
+    assert.equal(byClass(h.root, 'rules-link').length, 1);
+  });
+}
+
+test('先生: クラスが 0 個でも理科学習分析の入口を出す', async (t) => {
+  const h = setup(t, true, { listClasses: async () => [] }); await settle();
+  assert.match(h.root.textContent, /まだクラスがありません/);
+  analyticsEntry(h.root);
+});
+
+test('先生: クラス一覧の読みこみが失敗しても理科学習分析の入口が残り、再試行で増えない', async (t) => {
+  const h = setup(t, true, { listClasses: async () => { throw new Error('確認用の通信失敗'); } });
+  const section = analyticsEntry(h.root); await settle();
+  assert.match(h.root.textContent, /つながりません/);
+  assert.equal(analyticsEntry(h.root), section);
+  h.repo.listClasses = async () => classes;
+  buttons(h.root, 'もう一度ためす')[0].click(); await settle();
+  assert.equal(byClass(h.root, 'class-row').length, classes.length);
+  assert.equal(analyticsEntry(h.root), section);
+});
+
 test('先生: 各クラスの単元ボタンのとなりに、別のタブで進み具合を見るリンクを出す', async (t) => {
   const h = setup(t, true); await settle();
   checkProgressLinks(h.root);

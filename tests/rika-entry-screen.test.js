@@ -46,6 +46,21 @@ function entry(root) {
   return card;
 }
 
+test('生徒: 理科学習分析の設定があっても、その入口は出さない', async (t) => {
+  const original = CONFIG.analytics;
+  t.after(() => { CONFIG.analytics = original; });
+  CONFIG.analytics = { url: 'https://example.com/analytics/' };
+  const h = setup(t); h.open();
+  const check = () => {
+    assert.equal(byClass(h.root, 'analytics-link').length, 0);
+    assert.doesNotMatch(h.root.textContent, /理科学習分析/);
+    assert.equal(all(h.root, (node) => node.tagName === 'a'
+      && node.getAttribute('href') === CONFIG.analytics.url).length, 0);
+  };
+  check(); await settle(); check();
+  entry(h.root);
+});
+
 test('理科の入口: 画面を作った直後から読みこみ完了後まで、先頭に 1 つだけ出る', async (t) => {
   const gate = deferred();
   const h = setup(t, { listLessons: () => gate.promise });

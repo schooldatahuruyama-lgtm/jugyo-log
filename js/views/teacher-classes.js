@@ -8,7 +8,7 @@ import { createIssuer } from '../issue.js';
 import { schoolYear, entryYY, isProbeId } from '../roster-logic.js';
 import { teacherNav } from './parts/teacher-nav.js';
 import { RIKA_UNITS, cleanClassUnit, rikaUnitLabel } from '../rika-units.js';
-import { rikaProgressUrl } from '../rika-link.js';
+import { analyticsEntryUrl, rikaProgressUrl } from '../rika-link.js';
 import { cohorts } from '../graduate-logic.js';
 import { PROBE_ID } from '../rules-probe.js';
 
@@ -105,6 +105,7 @@ export function mount(root, ctx) {
   const graduateMessage = el('div', { class: 'graduate-notice' });
 
   const openRules = () => ctx.navigate('t-rules');
+  const analyticsUrl = analyticsEntryUrl(CONFIG.analytics?.url);
 
   root.replaceChildren(bar, el('main', { class: 'page-main' },
     el('h1', { text: 'クラス' }),
@@ -115,6 +116,10 @@ export function mount(root, ctx) {
     pendingArea,
     unitMessage,
     listArea,
+    analyticsUrl === null ? null : el('section', { class: 'analytics-link' },
+      el('h2', { text: '理科学習分析' }),
+      el('p', { class: 'small muted', text: 'クラスの理解のようす・復習問題・AI への質問を見られます。別のタブで開きます。' }),
+      el('a', { class: 'btn', href: analyticsUrl, target: '_blank', rel: 'noopener noreferrer', text: '理科学習分析を開く' })),
     el('section', { class: 'rules-link' },
       el('h2', { text: '規則の確認' }),
       el('p', { class: 'small muted', text: 'データベースの規則が、生徒に見せてはいけないものを見せていないかを確かめます。規則を貼りかえたあとに行います。' }),

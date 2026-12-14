@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CONFIG } from '../js/config.js';
-import { rikaEntryUrl, rikaProgressUrl } from '../js/rika-link.js';
+import { analyticsEntryUrl, rikaEntryUrl, rikaProgressUrl } from '../js/rika-link.js';
 
 test('rikaEntryUrl: 文字列でない値や、空・空白だけの文字列は使わない', () => {
   for (const value of [undefined, null, 123, true, [], ['https://example.com/a/'], {}, '', ' \t\n ']) {
@@ -31,6 +31,43 @@ test('rikaEntryUrl: 長くても読める HTTPS のアドレスは使える', ()
 test('rikaEntryUrl: 設定した理科クエストのアドレスを使える', () => {
   assert.equal(typeof CONFIG.rika.url, 'string');
   assert.equal(rikaEntryUrl(CONFIG.rika.url), new URL(CONFIG.rika.url).href);
+});
+
+test('analyticsEntryUrl: 文字列でない値や、空・空白だけの文字列は使わない', () => {
+  for (const value of [undefined, null, 123, true, [], ['https://example.com/a/'], {}, '', ' \t\n ']) {
+    assert.equal(analyticsEntryUrl(value), null);
+  }
+});
+
+test('analyticsEntryUrl: HTTPS 以外・認証情報つき・読めないアドレスは使わない', () => {
+  for (const value of ['http://example.com/a/', 'javascript:alert(1)', 'data:text/plain,test',
+    'https://user:pass@example.com/a/', 'https://user@example.com/a/', 'https://:pass@example.com/a/',
+    'not a url', '/a/', 'https://', 'https://exa mple.com/']) {
+    assert.equal(analyticsEntryUrl(value), null);
+  }
+});
+
+test('analyticsEntryUrl: 2048 文字までは使え、それより長い入力は使わない', () => {
+  const base = 'https://example.com/';
+  const limit = base + 'a'.repeat(2048 - base.length);
+  assert.equal(analyticsEntryUrl(limit), limit);
+  for (const value of [limit + 'a', 'x'.repeat(100000), base + 'a'.repeat(100000),
+    base + '?test=' + 'a'.repeat(100000), base + '#' + 'a'.repeat(100000)]) {
+    assert.equal(analyticsEntryUrl(value), null);
+  }
+});
+
+test('analyticsEntryUrl: HTTPS を正規化し、クエリとフラグメントを外す', () => {
+  for (const suffix of ['', '?class=TestClass', '#home', '?class=TestClass&student=TestStudent#home', '?#']) {
+    assert.equal(analyticsEntryUrl(`https://example.com/a/${suffix}`), 'https://example.com/a/');
+  }
+  assert.equal(analyticsEntryUrl(' \t HTTPS://EXAMPLE.COM:443/a \n '), 'https://example.com/a');
+  assert.equal(analyticsEntryUrl('https://example.com'), 'https://example.com/');
+});
+
+test('analyticsEntryUrl: 設定した理科学習分析のアドレスを使える', () => {
+  assert.equal(CONFIG.analytics.url, 'https://schooldatahuruyama-lgtm.github.io/rika-analytics/');
+  assert.equal(analyticsEntryUrl(CONFIG.analytics.url), CONFIG.analytics.url);
 });
 
 test('rikaProgressUrl: 末尾の / の有無を保ち、先生の画面とクラスを指定する', () => {

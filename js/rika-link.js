@@ -10,6 +10,17 @@ export function rikaEntryUrl(value) {
   }
 }
 
+// 理科学習分析の入口は 2048 文字までとし、クエリやフラグメントを渡さない。
+export function analyticsEntryUrl(value) {
+  if (typeof value !== 'string' || value.length > 2048) return null;
+  const entry = rikaEntryUrl(value);
+  if (entry === null) return null;
+  const url = new URL(entry);
+  url.search = '';
+  url.hash = '';
+  return url.href;
+}
+
 // 先生の進み具合の画面を、そのクラスを選んで開く。
 export function rikaProgressUrl(baseUrl, classId) {
   const entry = rikaEntryUrl(baseUrl);
