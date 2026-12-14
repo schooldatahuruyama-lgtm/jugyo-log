@@ -326,6 +326,9 @@ input[aria-invalid='true'] { border-color: var(--c-danger-text); }
 /* 規則の確認（js/views/teacher-rules.js）と、クラスの画面の下のリンク */
 .rules-link { margin-top: var(--s-4); padding-top: var(--s-2); border-top: 1px solid var(--c-line); }
 .rules-link h2 { font-size: 20px; }
+.analytics-link { margin-top: var(--s-4); padding-top: var(--s-2); border-top: 1px solid var(--c-line); overflow-wrap: anywhere; }
+.analytics-link h2 { font-size: 20px; }
+.analytics-link .btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .rules-status:empty, .rules-result:empty { display: none; }
 .rules-result > * + * { margin-top: var(--s-2); }
 .rules-table td { vertical-align: top; }
