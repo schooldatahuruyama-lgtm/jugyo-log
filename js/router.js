@@ -54,9 +54,11 @@ export function parseRoute(hash) {
       && CLASS_ID.test(parts[2]) && CLASS_ID.test(parts[3])) {
     return { name: 'lesson', params: { classId: parts[2], lessonId: parts[3] } };
   }
-  if (parts.length === 5 && parts[0] === '#' && parts[1] === 't' && parts[2] === 'lesson'
+  if (parts.length === 5 && parts[0] === '#' && parts[1] === 't' && (parts[2] === 'lesson' || parts[2] === 'draft')
       && CLASS_ID.test(parts[3]) && CLASS_ID.test(parts[4])) {
-    return { name: 't-lesson', params: { classId: parts[3], lessonId: parts[4] } };
+    const params = { classId: parts[3], lessonId: parts[4] };
+    if (parts[2] === 'draft') params.draft = true;
+    return { name: 't-lesson', params };
   }
   if (parts[0] === '#' && parts[1] === 't' && parts[2] === 'review'
       && CLASS_ID.test(parts[3] ?? '') && CLASS_ID.test(parts[4] ?? '')) {
@@ -77,7 +79,7 @@ export function routeHash(name, params = {}) {
   if (name === 'export') return `#/export/${encodeURIComponent(params.classId)}`;
   if (name === 'home' && params.classId) return `#/?c=${encodeURIComponent(params.classId)}`;
   if (name === 'lesson') return `#/lesson/${encodeURIComponent(params.classId)}/${encodeURIComponent(params.lessonId)}`;
-  if (name === 't-lesson') return `#/t/lesson/${encodeURIComponent(params.classId)}/${encodeURIComponent(params.lessonId)}`;
+  if (name === 't-lesson') return `#/t/${params.draft ? 'draft' : 'lesson'}/${encodeURIComponent(params.classId)}/${encodeURIComponent(params.lessonId)}`;
   if (name === 't-review' && params.classId && params.lessonId) return `#/t/review/${encodeURIComponent(params.classId)}/${encodeURIComponent(params.lessonId)}`;
   if (name === 't-record') return `#/t/review/${encodeURIComponent(params.classId)}/${encodeURIComponent(params.lessonId)}/${encodeURIComponent(params.studentId)}`;
   if (name === 't-roster') return `#/t/class/${encodeURIComponent(params.classId)}`;
