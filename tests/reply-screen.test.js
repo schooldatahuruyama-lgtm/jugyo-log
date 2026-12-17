@@ -369,7 +369,7 @@ test('練習モード: 未記入の生徒へ保存 → 一覧の返事ずみ →
   assert.equal(byClass(reply(h), 'reply-text')[0].textContent, '確認用の返事\n次の行');
   assert.equal(byClass(reply(h), 'reply-date')[0].textContent, '11/16');
   assert.equal(all(reply(h), (node) => ['textarea', 'input', 'button'].includes(node.tagName)).length, 0);
-  buttons(h.root, '‹ 一覧へ')[0].click(); await settle();
+  buttons(h.root, '一覧へ')[0].click(); await settle();
   assert.equal(h.route.name, 'home');
   assert.equal(byClass(h.root, 'reply-mark')[0].textContent, '💬 先生から');
   h.open('t-record'); await settle();
@@ -805,4 +805,187 @@ test('練習モード: 返事の失敗は文字と手書きの保存を妨げず
   document.fire('visibilitychange'); await settle();
   assert.equal(reply(h).hidden, true);
   assert.equal(byClass(h.root, 'student-lesson-states')[0].textContent, saveState);
+});
+
+test('生徒授業: ヒントは初めは閉じる。開閉だけでは記録も下書きも作らない', async (t) => {
+  const h = await setup(t);
+  h.ctx.repo = { ...h.repo, getLesson: async (...args) => ({
+    ...await h.repo.getLesson(...args), terms: { a: '<img src=x>', b: '震源' },
+  }) };
+  h.open('lesson'); await settle();
+  const reflection = byClass(h.root, 'student-lesson-reflection')[0];
+  const toggle = buttons(reflection, 'ヒントを見る')[0];
+  const boxes = byClass(reflection, 'field-hint-box');
+  assert.equal(boxes.length, 2);
+  assert.equal(byClass(h.root, 'field-hint-box').length, 2);
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+  assert.equal(toggle.getAttribute('aria-controls'), 'hint-learned hint-question');
+  assert.ok(boxes.every((b) => b.hidden));
+  toggle.click();
+  assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+  assert.ok(boxes.every((b) => !b.hidden && b.textContent.includes('書き出しの例')));
+  assert.match(boxes[0].textContent, /<img src=x>/);
+  assert.equal(boxes[0].querySelectorAll('img').length, 0);
+  assert.match(boxes[1].textContent, /震源/);
+  for (const key of ['learned', 'question']) {
+    const input = document.getElementById(`student-record-${key}`);
+    assert.equal(input.value, '');
+    assert.equal(input.getAttribute('aria-describedby'), `hint-${key} student-record-${key}-count`);
+  }
+  toggle.fire('keydown', { key: 'Escape', isComposing: true });
+  assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+  toggle.fire('keydown', { key: 'Escape' });
+  assert.ok(boxes.every((b) => b.hidden));
+  assert.equal(document.getElementById('student-record-question').getAttribute('aria-describedby'), 'student-record-question-count');
+  await h.advance();
+  assert.equal(await h.repo.getRecord(ids.classId, ids.lessonId, ids.studentId), null);
+  assert.equal(h.ctx.drafts.list(ids.studentId).length, 0);
+  assert.equal(byClass(h.root, 'student-lesson-states')[0].textContent, '');
+  toggle.click(); h.open('lesson'); await settle();
+  assert.ok(byClass(h.root, 'field-hint-box').every((b) => b.hidden));
+});
+
+test('生徒授業: 書きかけの文字・手書き・理解度・先生のスタンプを保ってヒントを開閉する', async (t) => {
+  const h = await setup(t);
+  await h.repo.stampReplies(ids.classId, ids.lessonId, [ids.studentId], h.ctx.now());
+  h.open('lesson'); await settle();
+  const stamp = byClass(h.root, 'student-seen-stamp')[0];
+  const learned = document.getElementById('student-record-learned');
+  const question = document.getElementById('student-record-question');
+  const memo = document.getElementById('student-record-memo');
+  for (const [input, value] of [[learned, '気づいたこと'], [question, 'なぜ？'], [memo, '授業中のメモ']]) {
+    input.value = value; input.fire('input');
+  }
+  const levels = byClass(h.root, 'student-record-level-buttons')[0];
+  assert.equal(byClass(levels, 'level-face').length, 4);
+  assert.equal(byClass(h.root, 'reflection-status')[0].textContent, '理解度 未選択');
+  const level = buttons(levels, '分かった')[0];
+  level.click();
+  buttons(h.root, '手書き')[2].click(); await settle();
+  const paper = byClass(h.root, 'ink-paper')[0]; draw(paper);
+  const paths = paper.querySelectorAll('path');
+  assert.ok(paths.length > 0);
+  buttons(h.root, 'ヒントを見る')[0].click();
+  buttons(h.root, 'ヒントを閉じる')[0].click();
+  assert.equal(level.getAttribute('aria-pressed'), 'true');
+  assert.equal(byClass(level, 'level-face').length, 1);
+  assert.equal(byClass(h.root, 'reflection-status')[0].textContent, '理解度 選択済み');
+  assert.ok(byClass(h.root, 'student-writing-switch').every((row) => byClass(row, 'lesson-icon').length === 2));
+  assert.equal(stamp.hidden, false);
+  assert.equal(byClass(h.root, 'ink-paper')[0], paper);
+  assert.equal(paper.querySelectorAll('path').at(-1), paths.at(-1));
+  assert.equal(document.getElementById('student-record-learned'), learned);
+  assert.equal(document.getElementById('student-record-question'), question);
+  assert.equal(document.getElementById('student-record-memo'), memo);
+  await h.advance();
+  const saved = await h.repo.getRecord(ids.classId, ids.lessonId, ids.studentId);
+  assert.equal(saved.learned, '気づいたこと');
+  assert.equal(saved.question, 'なぜ？');
+  assert.equal(saved.memo, '授業中のメモ');
+  assert.equal(saved.level, 3);
+  assert.ok(saved.ink.question);
+});
+
+test('生徒の疑問と先生からのコメントは本人分だけ。解決を戻してもメモは残る', async (t) => {
+  const h = await setup(t);
+  const keys = [ids.classId, ids.lessonId, ids.studentId];
+  await h.repo.saveRecord(...keys, { question: 'つなぎ方が違うのはなぜ？' }, h.ctx.now());
+  await h.repo.setReply(...keys, { text: '回路図を比べよう' }, h.ctx.now());
+  await h.repo.setReply(ids.classId, ids.lessonId, outside, { text: '別の生徒への返事' }, h.ctx.now());
+  h.open('home'); await settle();
+  buttons(h.root, '自分の疑問')[0].click(); await settle();
+  const page = byClass(h.root, 'student-notebook')[0];
+  assert.equal(byClass(page, 'notebook-entry').length, 1);
+  assert.match(page.textContent, /つなぎ方が違う/);
+  assert.match(page.textContent, /回路図を比べよう/);
+  assert.doesNotMatch(page.textContent, /確認用の疑問|別の生徒への返事/);
+  buttons(page, '解決した！')[0].click();
+  const dialog = byClass(document.body, 'notebook-dialog')[0];
+  const memo = all(dialog, (node) => node.tagName === 'textarea')[0];
+  memo.value = '計器によって違う'; memo.fire('input');
+  buttons(dialog, '解決済みにする')[0].click(); await settle();
+  assert.match(page.textContent, /計器によって違う/);
+  assert.equal((await h.repo.getRecord(...keys)).resolution.solved, true);
+  const filters = byClass(page, 'lesson-filter');
+  filters[1].click(); assert.equal(byClass(page, 'notebook-entry').length, 0);
+  filters[2].click(); assert.equal(byClass(page, 'notebook-entry').length, 1);
+  buttons(page, '未解決に戻す')[0].click();
+  buttons(byClass(document.body, 'notebook-dialog')[0], '未解決に戻す')[0].click(); await settle();
+  assert.equal(byClass(page, 'notebook-entry').length, 0);
+  assert.deepEqual((await h.repo.getRecord(...keys)).resolution, { solved: false, memo: memo.value });
+  buttons(h.root, '先生から')[0].click(); await settle();
+  assert.match(page.textContent, /回路図を比べよう/);
+  assert.match(page.textContent, /計器によって違う/);
+  assert.doesNotMatch(page.textContent, /別の生徒への返事/);
+});
+
+test('授業の記録の読み込みに失敗しても先生のコメントを読める', async (t) => {
+  const h = await setup(t);
+  await h.repo.setReply(ids.classId, ids.lessonId, ids.studentId, { text: 'もう一度実験しよう' }, h.ctx.now());
+  h.repo.getRecord = async () => { throw new NetError('network'); };
+  h.open('home'); await settle();
+  buttons(h.root, '先生から')[0].click(); await settle();
+  const page = byClass(h.root, 'student-notebook')[0];
+  assert.match(page.textContent, /もう一度実験しよう/);
+  assert.match(page.textContent, /一部を読みこめませんでした/);
+});
+
+test('保存に失敗した解決メモを消さずに、その場で保存をやり直せる', async (t) => {
+  const h = await setup(t);
+  const keys = [ids.classId, ids.lessonId, ids.studentId];
+  await h.repo.saveRecord(...keys, { question: 'なぜ？' }, h.ctx.now());
+  const save = h.repo.saveResolution;
+  h.repo.saveResolution = async () => { throw new NetError('network'); };
+  h.open('home'); await settle();
+  buttons(h.root, '自分の疑問')[0].click(); await settle();
+  buttons(h.root, '解決した！')[0].click();
+  const dialog = byClass(document.body, 'notebook-dialog')[0];
+  const input = all(dialog, (node) => node.tagName === 'textarea')[0];
+  input.value = '消さない'; input.fire('input');
+  const submit = buttons(dialog, '解決済みにする')[0];
+  submit.click(); await settle();
+  assert.match(dialog.textContent, /保存できませんでした/);
+  assert.equal(input.value, '消さない');
+  assert.equal(input.disabled, false);
+  assert.equal((await h.repo.getRecord(...keys)).resolution, undefined);
+  h.repo.saveResolution = save;
+  submit.click(); await settle();
+  assert.equal(byClass(document.body, 'notebook-dialog').length, 0);
+  assert.equal((await h.repo.getRecord(...keys)).resolution.memo, '消さない');
+});
+
+test('先生の記録一覧から理解度未選択の疑問を絞り、行から返事を保存できる', async (t) => {
+  const h = await setup(t);
+  const keys = [ids.classId, ids.lessonId, ids.studentId];
+  await h.repo.saveRecord(...keys, { question: '回路図は？' }, h.ctx.now());
+  await h.repo.saveRecord(ids.classId, ids.lessonId, second, { level: 1 }, h.ctx.now());
+  h.open('t-review'); await settle();
+  const metrics = all(byClass(h.root, 'review-metrics')[0], (node) => node.tagName === 'button');
+  metrics[3].click(); assert.equal(byClass(h.root, 'review-row').length, 1);
+  metrics[2].click(); await settle();
+  const row = byClass(h.root, 'review-row').find((node) => node.textContent.includes('回路図は？'));
+  assert.match(row.textContent, /理解度 未選択/);
+  buttons(row.parentNode, 'コメントする')[0].click(); await settle();
+  const dialog = byClass(document.body, 'notebook-dialog')[0];
+  const modal = { root: dialog };
+  editReply(modal, '回路図を見てみよう');
+  await saveReply(modal);
+  buttons(dialog, '閉じる')[0].click(); await settle();
+  assert.equal(byClass(document.body, 'notebook-dialog').length, 0);
+  assert.equal((await h.repo.getReply(...keys)).text, '回路図を見てみよう');
+  assert.match(h.root.textContent, /回路図を見てみよう/);
+  byClass(h.root, 'comment-link')[0].click(); await settle();
+  h.open('home'); await settle();
+  assert.equal(byClass(document.body, 'notebook-dialog').length, 0);
+});
+
+test('先生の記録一覧で絞り込みの結果が 0 人でもクラスの名簿は残る', async (t) => {
+  const h = await setup(t);
+  h.open('t-review'); await settle();
+  const metrics = all(byClass(h.root, 'review-metrics')[0], (node) => node.tagName === 'button');
+  metrics[3].click();
+  assert.match(h.root.textContent, /該当する記録はありません/);
+  assert.doesNotMatch(h.root.textContent, /このクラスには、まだ生徒がいません/);
+  buttons(h.root, '全員を出す')[0].click();
+  assert.equal(byClass(h.root, 'review-row').length, 3);
 });

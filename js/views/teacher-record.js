@@ -143,7 +143,7 @@ export function mount(root, ctx) {
   function showRecord(person, savedRecord, stale) {
     const record = normalizeRecord(person.record, { max: CONFIG.recordTextMax });
     reflectionStatus.classList.toggle('is-complete', record.level !== null);
-    reflectionStatus.textContent = record.level !== null ? '✓ 記入済み' : '！ 未記入';
+    reflectionStatus.textContent = record.level !== null ? '✓ 理解度 選択済み' : '理解度 未選択';
     const field = (name, label) => recordField(record[name], person.record?.ink?.[name], name, label, stale);
     const updated = updatedLabel(person.record?.updatedAt);
     attachments?.destroy();
@@ -163,6 +163,9 @@ export function mount(root, ctx) {
           el('dt', { text: '分かったこと・学んだこと' }), field('learned', '分かったこと')),
         el('dl', { class: 'record-values' },
           el('dt', { text: '疑問・まだ分からないこと' }), field('question', '疑問'))),
+      ...(savedRecord?.resolution ? [el('div', { class: 'solution-note' },
+        el('strong', { text: savedRecord.resolution.solved ? '疑問を解決' : '考え中' }),
+        el('p', { text: savedRecord.resolution.memo }))] : []),
       ...(updated ? [el('p', { class: 'small', text: `最後に書いた日時：${updated}` })] : []));
   }
 

@@ -1783,3 +1783,38 @@ test('listInkThumbs: 不正な欄やキーは通信せず TypeError。読み取�
   const error = new NetError('network');
   await assert.rejects(createRepo({ get: async () => { throw error; } }).listInkThumbs('c1', 'l1', 'learned'), (e) => e === error);
 });
+
+test('解決のメモと自動保存は互いに上書きせず、先生と本人が同じ内容を読める', async () => {
+  const { repo, mem, calls } = setup();
+  const ids = ['c1', 'l1', 's26-001'];
+  const record = { question: 'なぜ？', memo: '授業中のメモ' };
+  await repo.saveRecord(...ids, record, 10);
+  const index = { fileId: 'hand', bytes: 125, strokes: 2, updatedAt: 10 };
+  await mem.set('records/c1/l1/s26-001/ink/question', index);
+  await mem.set('inkThumbs/c1/l1/question/s26-001', 'data:image/png;base64,eA==');
+  const resolution = { solved: true, memo: '回路図を見て分かった' };
+  await repo.saveResolution(...ids, resolution);
+  assert.deepEqual(calls.set[0], ['records/c1/l1/s26-001/resolution', resolution]);
+  const before = await repo.getRecord(...ids);
+  assert.equal(before.updatedAt, 10);
+  assert.equal(before.memo, record.memo);
+  assert.deepEqual(before.ink.question, index);
+  assert.equal(await repo.getQuestionThumb(...ids), 'data:image/png;base64,eA==');
+  assert.equal(await repo.getQuestionThumb('c1', 'l1', 's26-002'), null);
+  await repo.saveRecord(...ids, { ...record, level: 3 }, 20);
+  const after = await repo.getRecord(...ids);
+  assert.deepEqual(after.resolution, resolution);
+  assert.deepEqual((await repo.listRecords('c1', 'l1'))['s26-001'], after);
+});
+
+test('解決のメモは文字数と型を確認し、余分な項目を保存しない', async () => {
+  const { repo, mem, calls } = setup();
+  const ids = ['c1', 'l1', 's26-001'];
+  for (const bad of [null, { solved: 1, memo: '' }, { solved: true }, { solved: true, memo: 'あ'.repeat(1201) }]) {
+    await assert.rejects(repo.saveResolution(...ids, bad), TypeError);
+  }
+  assert.equal(calls.set.length, 0);
+  const valid = { solved: false, memo: 'あ'.repeat(1200) };
+  await repo.saveResolution(...ids, { ...valid, other: '保存しない' });
+  assert.deepEqual(await mem.get('records/c1/l1/s26-001/resolution'), valid);
+});

@@ -112,6 +112,12 @@
             "question": {
               ".validate": "newData.isString() && newData.val().length <= 2000"
             },
+            "resolution": {
+              ".validate": "newData.hasChildren(['solved', 'memo'])",
+              "solved": { ".validate": "newData.isBoolean()" },
+              "memo": { ".validate": "newData.isString() && newData.val().length <= 1200" },
+              "$other": { ".validate": false }
+            },
             "level": {
               ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 4 && newData.val() % 1 === 0"
             },
