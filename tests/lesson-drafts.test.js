@@ -109,6 +109,8 @@ test('先生の画面で下書きを作り、編集して確認を取り消し�
   destroy = edit(root, { ...ctx, params: next.params });
   await settle();
   assert.equal(buttons(root, '生徒の記録を見る').length, 0);
+  assert.equal(byClass(root, 'lesson-status')[0].textContent, '下書き');
+  assert.match(byClass(root, 'lesson-visibility')[0].textContent, /先生だけ/);
   const changed = document.getElementById('edit-lesson-title');
   changed.value = '確認用の授業';
   await click('配信する');
@@ -123,6 +125,12 @@ test('先生の画面で下書きを作り、編集して確認を取り消し�
   await click('配信する', dialog());
   assert.equal(next.params.draft, undefined);
   assert.equal((await repo.listLessons('c1'))[0].title, '確認用の授業');
+  destroy();
+  destroy = edit(root, { ...ctx, params: next.params });
+  await settle();
+  assert.equal(byClass(root, 'lesson-status')[0].textContent, '配信済み');
+  assert.match(byClass(root, 'lesson-visibility')[0].textContent, /生徒に公開中/);
+  assert.equal(buttons(root, '配信する').length, 0);
   destroy();
   destroy = list(root, ctx);
   await settle();
@@ -144,4 +152,103 @@ test('下書きの保存先は名簿やクラスに使えない。既存の所�
   await net.set(`memberOf/s26-001/${id}`, true);
   await assert.rejects(repo.forDrafts().createLessons([one, two], 1));
   assert.equal(await net.get('lessons'), null);
+});
+
+async function setupList(t, { failDrafts = false } = {}) {
+  const dom = installDom();
+  const root = document.createElement('div');
+  document.body.append(root);
+  const reads = [];
+  const repo = createRepo(createMemoryNet({ deny(op, path) {
+    if (op === 'get') reads.push(path);
+    return failDrafts && op === 'get' && path === 'lessons/TeacherDraftsc1';
+  } }));
+  const now = () => Date.UTC(2026, 11, 17);
+  await repo.createClass('c1', { year: 2026, name: '1組' }, now());
+  await repo.createClass('c2', { year: 2026, name: '2組' }, now());
+  await repo.createLessons([one, { ...one, lessonId: 'l3', title: '電圧' }], 1);
+  await repo.forDrafts().createLessons([{ ...one, lessonId: 'd1' }], 2);
+  const destroy = list(root, { repo, now, random: Math.random });
+  t.after(() => { destroy(); closeAllDialogs(); dom.restore(); });
+  await settle();
+  return {
+    root, reads, recover: () => { failDrafts = false; },
+    filters: byClass(root, 'lesson-filter'),
+    counts: () => byClass(root, 'lesson-filter-count').map((node) => node.textContent),
+    statuses: () => byClass(root, 'lesson-status').map((node) => node.textContent),
+  };
+}
+
+test('先生の一覧は同日・同名でも配信状況を区別し、絞り込みで読み直さない', async (t) => {
+  const { root, reads, filters, counts, statuses } = await setupList(t);
+  const [allButton, draftButton, publishedButton] = filters;
+  assert.deepEqual(counts(), ['3', '1', '2']);
+  assert.deepEqual(statuses(), ['下書き', '配信済み', '配信済み']);
+  assert.equal(allButton.getAttribute('aria-pressed'), 'true');
+  assert.equal(draftButton.getAttribute('aria-label'), '下書き 1件');
+  const opens = byClass(root, 'lesson-open');
+  assert.match(opens[0].getAttribute('aria-label'), /^下書き .*電流/);
+  assert.match(opens[1].getAttribute('aria-label'), /^配信済み .*電流/);
+  assert.equal(reads.includes('records/c1/d1'), false);
+  const before = reads.length;
+  draftButton.click();
+  assert.deepEqual(statuses(), ['下書き']);
+  assert.equal(buttons(root, '記録を見る ›').length, 0);
+  assert.equal(byClass(root, 'lesson-private')[0].textContent, '先生のみ');
+  publishedButton.click();
+  assert.deepEqual(statuses(), ['配信済み', '配信済み']);
+  assert.equal(buttons(root, '記録を見る ›').length, 2);
+  assert.equal(publishedButton.getAttribute('aria-pressed'), 'true');
+  assert.equal(draftButton.getAttribute('aria-pressed'), 'false');
+  assert.deepEqual(counts(), ['3', '1', '2']);
+  allButton.click();
+  await settle();
+  assert.equal(reads.length, before);
+  assert.deepEqual(statuses(), ['下書き', '配信済み', '配信済み']);
+});
+
+test('最後の下書きの削除・絞り込みと異なる授業の作成・クラス変更で件数と一覧を更新する', async (t) => {
+  const { root, filters, counts, statuses } = await setupList(t);
+  const [allButton, draftButton, publishedButton] = filters;
+  draftButton.click();
+  buttons(root, '消す')[0].click();
+  await settle();
+  const dialog = all(document.body, (n) => n.tagName === 'dialog')[0];
+  assert.match(dialog.textContent, /下書き/);
+  buttons(dialog, '消す')[0].click();
+  await settle();
+  assert.deepEqual(counts(), ['2', '0', '2']);
+  assert.deepEqual(statuses(), []);
+  assert.match(root.textContent, /下書きはありません/);
+  buttons(root, '授業を作る')[0].click();
+  await settle();
+  document.getElementById('lesson-title').value = '抵抗';
+  buttons(root, '今すぐ配信')[0].click();
+  await settle();
+  assert.equal(publishedButton.getAttribute('aria-pressed'), 'true');
+  assert.deepEqual(counts(), ['3', '0', '3']);
+  assert.match(root.textContent, /抵抗/);
+  const cls = document.getElementById('lesson-class');
+  cls.value = 'c2';
+  cls.fire('change');
+  await settle();
+  assert.equal(allButton.getAttribute('aria-pressed'), 'true');
+  assert.deepEqual(counts(), ['0', '0', '0']);
+  assert.match(root.textContent, /まだ授業がありません/);
+});
+
+test('下書きの読み込み失敗時には件数を出さず、配信済みを残して再試行できる', async (t) => {
+  const { root, recover, counts, statuses } = await setupList(t, { failDrafts: true });
+  const warning = byClass(root, 'lesson-draft-warning')[0];
+  const group = byClass(root, 'lesson-status-filters')[0];
+  assert.equal(group.hidden, true);
+  assert.equal(warning.hidden, false);
+  assert.deepEqual(statuses(), ['配信済み', '配信済み']);
+  recover();
+  buttons(warning, '読み直す')[0].click();
+  await settle();
+  assert.equal(warning.hidden, true);
+  assert.equal(group.hidden, false);
+  assert.deepEqual(counts(), ['3', '1', '2']);
+  assert.deepEqual(statuses(), ['下書き', '配信済み', '配信済み']);
 });
