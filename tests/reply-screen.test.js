@@ -546,11 +546,12 @@ test('練習モード: 未記入への返事は名簿から外しても開いて
   assert.match(row.textContent, /💬 返事ずみ/);
   assert.match(row.textContent, /まだ入力なし/);
   assert.match(row.textContent, /（まだ書いていません）/);
-  const chart = () => byClass(h.root, 'review-segment').map((node) => [node.getAttribute('aria-label'), node.style.flexGrow]);
-  const expectedChart = [['あまり分からなかった 50%', '1'], ['まだ入力なし 50%', '1']];
+  const chart = () => byClass(h.root, 'review-segment').map((node) =>
+    [node.getAttribute('aria-label'), byClass(node, 'level-track')[0].children[0].style.width]);
+  const expectedChart = [['あまり分からなかった 1 人 50% の記録を見る', '50%'], ['未選択 1 人 50% の記録を見る', '50%']];
   assert.deepEqual(chart(), expectedChart);
-  byClass(h.root, 'review-segment').find((node) => node.getAttribute('aria-label').startsWith('まだ入力なし')).click();
-  assert.match(byClass(h.root, 'review-filter-status')[0].textContent, /『まだ入力なし』の 1 人/);
+  byClass(h.root, 'review-level-none')[0].click();
+  assert.match(byClass(h.root, 'review-filter-status')[0].textContent, /『未選択』の 1 人/);
   assert.equal(byClass(h.root, 'review-row').length, 2);
   buttons(h.root, '全員を出す')[0].click();
   buttons(h.root, '全員分をコピー')[0].click(); await settle();

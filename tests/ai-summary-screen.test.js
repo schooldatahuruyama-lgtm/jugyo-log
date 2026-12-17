@@ -63,18 +63,33 @@ async function setup(t) {
     if (views[name]) h.destroy = views[name](root, { ...h.ctx, params });
   };
   h.select = async (id, value) => { const select = document.getElementById(id); select.value = value; select.fire('change'); await settle(); };
-  h.start = async (label = 'AI でまとめる') => { buttons(box(h), label)[0].click(); confirm(); await settle(); };
+  h.start = async (label = 'AI でまとめる') => {
+    buttons(h.root, 'AIのまとめ')[0].click();
+    assert.equal(box(h).hidden, false);
+    buttons(box(h), label)[0].click(); confirm(); await settle();
+  };
   t.after(() => { h.destroy?.(); root.remove(); dom.restore();
     if (nav) Object.defineProperty(globalThis, 'navigator', nav); else delete globalThis.navigator; });
   return h;
 }
 
-test('練習モード: 自動まとめの下・一覧の上。文字の人数に返事だけの生徒は含めない', async (t) => {
+test('練習モード: AI の表示切り替えでは生成せず、文字の人数に返事だけの生徒は含めない', async (t) => {
   const h = await setup(t); h.open(); await settle();
   const area = byClass(h.root, 'review-summary')[0];
   assert.equal(area.children[0], byClass(h.root, 'summary-box')[0]); assert.equal(area.children[1], box(h));
   assert.equal(byClass(h.root, 'review-columns')[0].children[2], byClass(h.root, 'review-records')[0]);
   assert.match(box(h).textContent, /文字で書いた 2 人分/); assert.equal(byClass(h.root, 'review-row').length, 4);
+  assert.equal(h.requests, 0); assert.equal(h.reads.length, 1);
+  assert.equal(box(h).hidden, true);
+  const switchPage = (name) => buttons(byClass(h.root, 'review-switch')[0], name)[0].click();
+  switchPage('AIのまとめ');
+  assert.equal(box(h).hidden, false);
+  assert.equal(area.children[0].hidden, true);
+  assert.equal(byClass(h.root, 'review-chart')[0].hidden, true);
+  assert.equal(byClass(h.root, 'review-records')[0].hidden, true);
+  switchPage('生徒別の記録');
+  assert.equal(area.hidden, true);
+  switchPage('AIのまとめ');
   assert.equal(h.requests, 0); assert.equal(h.reads.length, 1);
   await h.start(); assert.equal(h.requests, 1); assert.equal(h.writes.length, 1);
   assert.match(box(h).textContent, /練習モードの見本です/);
@@ -100,9 +115,15 @@ test('ctx.ai がない古い呼び出しでは案内を出し、生成ボタン�
 test('保存後に出席番号を入れ替えて開き直しても、元の生徒の記録へ移る', async (t) => {
   const h = await setup(t); h.open(); await settle(); await h.start();
   await h.repo.saveMembers(ids.classId, { set: { [ids.studentId]: 2, 's26-002': 1 } });
-  h.open(); await settle(); buttons(box(h), '1 番')[0].click(); await settle();
+  h.open(); await settle();
+  buttons(h.root, 'AIのまとめ')[0].click();
+  buttons(box(h), '1 番')[0].click(); await settle();
   assert.equal(h.route.params.studentId, ids.studentId);
   assert.match(h.root.textContent, /光の進み方の見本文/);
+  buttons(h.root, '‹ 一覧へ')[0].click(); await settle();
+  assert.equal(box(h).hidden, false);
+  assert.equal(buttons(h.root, 'AIのまとめ')[0].getAttribute('aria-pressed'), 'true');
+  assert.equal(h.requests, 1);
 });
 
 test('名簿外の並び順が変わっても、保存した呼び名は元の生徒を開く', async (t) => {
@@ -155,6 +176,7 @@ test('練習モード: 生成中も読み直しと授業選択が使え、戻る
   assert.equal(buttons(h.root, '読み直す')[0].disabled, false);
   buttons(h.root, '読み直す')[0].click(); await settle(); assert.match(box(h).textContent, /AI がまとめています/);
   await h.select('review-lesson', 'NextLesson'); assert.equal(h.route.params.lessonId, 'NextLesson');
+  assert.equal(box(h).hidden, false);
   assert.doesNotMatch(box(h).textContent, /AI がまとめています/);
   await h.select('review-lesson', ids.lessonId); assert.match(box(h).textContent, /AI がまとめています/);
   buttons(box(h), 'AI でまとめる')[0].fire('click'); await settle(); assert.equal(h.requests, 1);
@@ -204,10 +226,12 @@ test('練習モード: 呼び名から個人の記録へ移り、生徒の授業
 
 test('練習モード: 記録を直して読み直すと古い知らせ。絞りこみで AI の内容は変えない', async (t) => {
   const h = await setup(t); h.open(); await settle(); await h.start(); const before = box(h).textContent;
+  buttons(h.root, '記録のまとめ')[0].click();
   byClass(h.root, 'review-segment')[0].click(); buttons(h.root, '出席番号順')[0].click();
   assert.equal(box(h).textContent, before); assert.equal(h.requests, 1);
   await h.repo.saveRecord(ids.classId, ids.lessonId, ids.studentId, { question: '更新した確認用の文' }, h.now());
   buttons(h.root, '読み直す')[0].click(); await settle();
+  buttons(h.root, 'AIのまとめ')[0].click();
   assert.match(box(h).textContent, /このまとめを作ったあとに、記録が変わっています。/);
   await h.start('作り直す'); assert.equal(h.requests, 2);
   assert.doesNotMatch(box(h).textContent, /記録が変わっています/);

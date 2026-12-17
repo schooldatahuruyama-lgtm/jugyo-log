@@ -94,7 +94,13 @@ test('確認と生成中の連打は一度だけ。生成文・保存先・匿�
   assert.equal(h.writes[0][3], now);
   assert.match(h.box.node.textContent, /AI が作った文です。まちがいがあることがあります。/);
   assert.match(h.box.node.textContent, /11\/18 09:05 に作成・2 人分の記録から/);
-  assert.match(h.box.node.textContent, /（<話題>）（2 人: 1 番・2 番）\n<b>代表の文<\/b>/);
+  const grid = byClass(h.box.node, 'ai-summary-grid')[0];
+  assert.deepEqual(all(grid, (node) => node.tagName === 'h3').map((node) => node.textContent),
+    ['クラス全体の様子', '次の授業で取り上げるとよいこと', '疑問のまとまり', '声をかけたい生徒', 'まちがって覚えていそうな所']);
+  const topic = byClass(grid, 'ai-topic')[0];
+  assert.equal(topic.textContent, '<話題>2 人<b>代表の文</b>1 番2 番');
+  assert.deepEqual(byClass(topic, 'ai-summary-person').map((node) => node.textContent), ['1 番', '2 番']);
+  assert.deepEqual(all(grid, (node) => node.tagName === 'blockquote').map((node) => node.textContent), ['<b>代表の文</b>', '引用']);
   assert.equal(all(h.box.node, (node) => node.tagName === 'b').length, 0);
 });
 

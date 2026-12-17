@@ -1,7 +1,8 @@
 // 授業の切りかえでは作りかけを引き継ぎ、記録のページを離れたら捨てる。
 import { el, toast, confirmDialog } from '../../ui.js';
+import { lessonIcon } from './lesson-icon.js';
 import { buildSummaryRequest, cleanAiSummary, isSummaryStale, aiSummaryText,
-  aiSummaryLabel, aiSummaryStudent, aiSummarySections, aiSummaryDate, aiSummaryError } from '../../ai-summary-logic.js';
+  aiSummaryLabel, aiSummaryStudent, aiSummaryDate, aiSummaryError } from '../../ai-summary-logic.js';
 
 export function createAiSummarySession({ repo, request, now }) {
   let alive = true;
@@ -88,9 +89,9 @@ export function aiSummaryBox({ session, classId, lessonId, lesson, students, rec
   const input = buildSummaryRequest({ lesson, students, records });
   const state = session.stateFor(classId, lessonId);
   const current = input || { count: 0, latest: 0 };
-  const node = el('section', { class: 'ai-summary-box card', 'aria-labelledby': 'ai-summary-heading' });
+  const node = el('section', { id: 'review-ai-view', class: 'ai-summary-box', 'aria-labelledby': 'ai-summary-heading' });
   const copyArea = el('div', { class: 'review-copy-area' });
-  const copy = el('button', { type: 'button', class: 'btn', text: 'AI のまとめをコピー', onclick: copySummary });
+  const copy = el('button', { type: 'button', class: 'btn', onclick: copySummary }, lessonIcon('Copy', 17), 'AI のまとめをコピー');
 
   function person(number) {
     const label = aiSummaryLabel(number);
@@ -100,43 +101,67 @@ export function aiSummaryBox({ session, classId, lessonId, lesson, students, rec
       onclick: () => { if (alive) void navigate('t-record', { classId, lessonId, studentId }); } });
   }
 
+  // 保存時に検証した値を使い、例文と AI の見立てを区別する。
+  function savedContent({ overview, questionGroups, misconceptions, nextLesson, followUp }) {
+    function block(title, icon, rows) {
+      return el('section', { class: 'review-block' }, el('h3', {}, lessonIcon(icon), title),
+        rows.length ? el('ul', { class: 'ai-summary-list' }, rows.map((row) => el('li', {}, row)))
+          : el('p', { class: 'review-caption', text: '（ありません）' }));
+    }
+    const paragraph = (text) => el('p', { class: 'ai-summary-text', text });
+    const quote = (text) => el('blockquote', { class: 'ai-summary-text', text });
+    const next = block('次の授業で取り上げるとよいこと', 'Lightbulb',
+      nextLesson.map((text, index) => [el('span', { class: 'ai-step', text: index + 1 }), paragraph(text)]));
+    const questions = block('疑問のまとまり', 'MessageCircleQuestion', questionGroups.map((item) =>
+      el('div', { class: 'ai-topic' }, el('strong', { text: item.topic }),
+        el('span', { class: 'ai-count', text: `${item.numbers.length} 人` }), quote(item.example),
+        el('div', { class: 'ai-writers' }, item.numbers.map(person)))));
+    const people = block('声をかけたい生徒', 'Users',
+      followUp.map((item) => [person(item.number), paragraph(item.reason)]));
+    const concerns = block('まちがって覚えていそうな所', 'CircleAlert', misconceptions.map((item) =>
+      [person(item.number), el('div', {}, quote(item.quote), paragraph(item.note))]));
+    return el('div', { class: 'ai-summary-grid' },
+      el('section', { class: 'review-block ai-overview' },
+        el('h3', {}, lessonIcon('ChartNoAxesColumn'), 'クラス全体の様子'), paragraph(overview)),
+      el('div', { class: 'ai-column' }, next, questions), el('div', { class: 'ai-column' }, people, concerns));
+  }
+
   function render() {
     if (!alive) return;
-    node.replaceChildren(el('h2', { id: 'ai-summary-heading', text: 'AI のまとめ' }));
+    const header = el('div', { class: 'review-block ai-header' });
+    const date = state.saved && aiSummaryDate(state.saved);
+    header.append(el('div', { class: 'review-block-heading' },
+      el('h2', { id: 'ai-summary-heading' }, lessonIcon('Sparkles', 22), 'AI のまとめ'),
+      date ? el('span', { class: 'review-caption ai-summary-date', text: date }) : null));
+    node.replaceChildren(header);
     if (state.saved) {
-      node.append(el('p', { class: 'notice', text: 'AI が作った文です。まちがいがあることがあります。' }));
-      const date = aiSummaryDate(state.saved);
-      if (date) node.append(el('p', { class: 'small ai-summary-date', text: date }));
-      for (const { title, items, bullets } of aiSummarySections(state.saved)) {
-        const lines = items.map((parts) => el(bullets ? 'li' : 'p', { class: 'ai-summary-text' },
-          parts.map((part) => typeof part === 'string' ? el('span', { text: part }) : person(part.number))));
-        node.append(el('section', {}, el('h3', { text: title }), items.length
-          ? (bullets ? el('ul', {}, lines) : lines) : el('p', { text: '（ありません）' })));
-      }
-      if (isSummaryStale(state.saved, current)) node.append(el('p', { class: 'notice',
+      header.append(el('p', { class: 'review-caption', text: 'AI が作った文です。まちがいがあることがあります。' }));
+      if (isSummaryStale(state.saved, current)) header.append(el('p', { class: 'notice',
         text: 'このまとめを作ったあとに、記録が変わっています。' }));
     } else {
-      node.append(el('p', { text: '文字で書いた記録を OpenAI に送り、AI がまとめます。名前や ID の欄は送りません。手書きは入りません。' }));
+      header.append(el('p', { text: '文字で書いた記録を OpenAI に送り、AI がまとめます。名前や ID の欄は送りません。手書きは入りません。' }));
     }
-    if (!session.available) node.append(el('p', { text: 'この画面では、AI のまとめを使えません。' }));
-    if (state.loading) node.append(el('p', { role: 'status', text: '読みこんでいます…' }));
-    if (state.loadError) node.append(el('p', { role: 'alert', text: 'AI のまとめを読みこめませんでした。' }),
+    if (!session.available) header.append(el('p', { text: 'この画面では、AI のまとめを使えません。' }));
+    if (state.loading) header.append(el('p', { role: 'status', text: '読みこんでいます…' }));
+    if (state.loadError) header.append(el('p', { role: 'alert', text: 'AI のまとめを読みこめませんでした。' }),
       el('button', { type: 'button', class: 'btn', text: 'もう一度', onclick: () => { if (alive) void session.load(state); } }));
-    if (state.phase === 'generating') node.append(el('p', { role: 'status', text: 'AI がまとめています…（30 秒ほどかかります）' }));
-    if (state.phase === 'saving') node.append(el('p', { role: 'status', text: '保存しています…' }));
-    if (state.error) node.append(el('p', { role: 'alert', text: state.error }));
-    if (state.saveError) node.append(el('p', { role: 'alert', text: 'まとめは作れましたが、保存できませんでした。開き直すと消えます。' }),
+    if (state.phase === 'generating') header.append(el('p', { role: 'status', text: 'AI がまとめています…（30 秒ほどかかります）' }));
+    if (state.phase === 'saving') header.append(el('p', { role: 'status', text: '保存しています…' }));
+    if (state.error) header.append(el('p', { role: 'alert', text: state.error }));
+    if (state.saveError) header.append(el('p', { role: 'alert', text: 'まとめは作れましたが、保存できませんでした。開き直すと消えます。' }),
       el('button', { type: 'button', class: 'btn', text: 'もう一度保存する', disabled: Boolean(state.phase),
         onclick: () => { if (alive && !state.phase) void session.save(state); } }));
     if (state.loaded && !state.loading && !state.loadError) {
       const generate = session.available ? el('button', { type: 'button', class: 'btn btn-primary',
-        text: state.saved ? '作り直す' : 'AI でまとめる', disabled: !input || Boolean(state.phase), onclick: confirmSummary }) : null;
+        disabled: !input || Boolean(state.phase), onclick: confirmSummary },
+      lessonIcon(state.saved ? 'RotateCcw' : 'Sparkles', 18), state.saved ? '作り直す' : 'AI でまとめる') : null;
       copy.disabled = copying;
-      node.append(el('div', { class: 'page-actions' }, generate,
+      header.append(el('div', { class: 'page-actions' }, generate,
         session.available ? el('span', { class: 'small', text: input ? `（文字で書いた ${input.count} 人分）` : '（文字で書いた記録がありません）' }) : null,
         state.saved ? copy : null));
     }
-    node.append(copyArea);
+    header.append(copyArea);
+    if (state.saved) node.append(savedContent(state.saved));
   }
 
   async function confirmSummary() {
