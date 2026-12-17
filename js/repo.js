@@ -9,6 +9,7 @@ import { cleanReply, checkReply, toReply } from './reply-logic.js';
 import { CONFIG } from './config.js';
 import { inkPlaceKind, inkPagePlace, splitInkPlace } from './ink-logic.js';
 import { cleanAiSummary } from './ai-summary-logic.js';
+import { readStudyWeek } from './rika-week.js';
 import { cleanClassUnit } from './rika-units.js';
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -172,6 +173,20 @@ export function createRepo(net) {
 
     async renameClass(id, name) {
       await net.set(`classes/${key(id)}/name`, name);
+    },
+
+    // 理科クエストと同じく、今のログイン先が一つに決まる生徒だけ照合する。
+    async rikaAccounts() {
+      const byStudent = new Map();
+      for (const [uid, sid] of entriesOf(await net.get('accounts'))) {
+        if (typeof sid !== 'string' || !uid) continue;
+        byStudent.set(sid, byStudent.has(sid) ? null : uid);
+      }
+      return byStudent;
+    },
+
+    async getRikaWeek(uid, monday) {
+      return readStudyWeek(await net.get(`rika/state/${key(uid)}`), monday);
     },
 
     async getClassUnit(classId) {

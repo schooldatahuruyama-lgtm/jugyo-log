@@ -6,6 +6,7 @@ import { CONFIG } from '../config.js';
 import { newId } from '../ids.js';
 import { createIssuer } from '../issue.js';
 import { schoolYear, entryYY, isProbeId } from '../roster-logic.js';
+import { createWeekPanel } from './parts/rika-week.js';
 import { teacherNav } from './parts/teacher-nav.js';
 import { RIKA_UNITS, cleanClassUnit, rikaUnitLabel } from '../rika-units.js';
 import { analyticsEntryUrl, rikaProgressUrl } from '../rika-link.js';
@@ -100,6 +101,7 @@ export function mount(root, ctx) {
   const formArea = el('div', { class: 'form-area' });       // 入力の form を出す場所（1 つずつ）
   const pendingArea = el('div', { class: 'pending-area' }); // 「続きを発行する」
   const progress = el('div', { class: 'issue-progress', role: 'status', 'aria-live': 'polite' });
+  const weekly = createWeekPanel(ctx);
   const listArea = el('div', { class: 'class-list' });
   const unitMessage = el('div', { class: 'class-unit-message' });
   const graduateMessage = el('div', { class: 'graduate-notice' });
@@ -428,7 +430,7 @@ export function mount(root, ctx) {
       class: 'btn', href: progressUrl, target: '_blank', rel: 'noopener noreferrer', text: '進み具合を見る',
       'aria-label': `${cls.name} の理科クエストの進み具合を見る（別のタブで開きます）`,
     });
-    if (!classUnitsReady) return progressLink;
+    if (!classUnitsReady) return [progressLink, weekly.control(cls, null)];
     const unit = cleanClassUnit(classUnits[cls.id]);
     const label = rikaUnitLabel(unit);
     const unknown = unit !== null && label === null;
@@ -439,10 +441,11 @@ export function mount(root, ctx) {
       el('p', {}, `理科クエストの単元: ${text}`, unknown ? statusChip('warn', '要確認') : null),
       el('button', { type: 'button', class: 'btn class-unit-button', text: '単元を決める', disabled: unitSaving,
         'aria-label': `${cls.name} の理科クエストの単元を決める`, onclick: () => showClassUnitForm(cls) }),
-      progressLink);
+      progressLink, weekly.control(cls, unit));
   }
 
   function renderClasses() {
+    weekly.close();
     if (classes.length === 0) {
       listArea.replaceChildren(el('p', { class: 'home-empty', text: 'まだクラスがありません。「クラスを作る」で作ってください。' }));
       return;
@@ -479,6 +482,7 @@ export function mount(root, ctx) {
     ]);
     if (!alive || id !== classesLoadId) return;
     if (classResult.status === 'rejected') {
+      weekly.close();
       listArea.replaceChildren(
         el('p', { class: 'error', role: 'alert', text: 'つながりません。電波を確かめて、もう一度ためしてください。' }),
         el('p', {}, el('button', { type: 'button', class: 'btn btn-primary', text: 'もう一度ためす', onclick: () => loadClasses() })));
@@ -526,6 +530,7 @@ export function mount(root, ctx) {
 
   return () => {
     alive = false;
+    weekly.close();
     if (myRun) myRun.stop = true; // 画面を離れたら、今の人のあとで発行を止める
     window.removeEventListener('beforeunload', onBeforeUnload);
   };
