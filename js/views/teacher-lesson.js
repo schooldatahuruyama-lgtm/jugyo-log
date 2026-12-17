@@ -1,5 +1,6 @@
 // 授業の情報と資料の編集（#/t/lesson/<classId>/<lessonId>）。
 import { el, confirmDialog, toast, statusChip } from '../ui.js';
+import { draftClassId } from '../repo.js';
 import { CONFIG } from '../config.js';
 import { newId } from '../ids.js';
 import { checkLesson, sortUnits, materialList, nextOrder, moveInOrder } from '../lesson-logic.js';
@@ -29,7 +30,8 @@ function bufferToBase64(buffer) {
 }
 
 export function mount(root, ctx) {
-  const { classId, lessonId } = ctx.params;
+  const { classId, lessonId, draft = false } = ctx.params;
+  const repo = draft ? ctx.repo.forDrafts() : ctx.repo;
   let alive = true;
   let lesson = null;
   let cls = null;
@@ -58,7 +60,7 @@ export function mount(root, ctx) {
   const snapshot = () => JSON.stringify([date.value, title.value, unit.value]);
   const dirty = () => lesson !== null && snapshot() !== baseline;
   const infoError = el('div', { class: 'error', role: 'alert', hidden: true });
-  const save = el('button', { type: 'submit', class: 'btn btn-primary', text: '保存する' });
+  const save = el('button', { type: 'submit', class: 'btn btn-primary', text: draft ? '下書きに保存' : '保存する' });
   const infoStatus = el('div', { class: 'page-message', role: 'status', 'aria-live': 'polite' });
   const infoForm = el('form', { class: 'card inline-form', novalidate: true, onsubmit: saveInfo },
     el('h2', { text: '授業の情報' }),
@@ -102,7 +104,10 @@ export function mount(root, ctx) {
     el('p', { text: 'YouTube の動画は、生徒の画面の中で再生されます。そのほかのサイトは、別のタブで開きます。' }),
     linkForm, linkError, linksArea);
   const heading = el('h1', { class: 'lesson-edit-heading', text: '授業の編集' });
+  const publish = el('button', { type: 'button', class: 'btn btn-primary', text: '配信する', onclick: publishDraft });
   const content = el('div', { hidden: true }, heading,
+    draft && el('div', { class: 'page-actions' },
+      statusChip('info', '下書き'), el('span', { text: 'まだ生徒には見えていません。' }), publish),
     el('div', { class: 'lesson-edit-top' }, infoForm, termsSection),
     el('section', { class: 'lesson-materials', 'aria-label': '授業の資料' },
       el('h2', { text: '授業の資料' }),
@@ -113,7 +118,7 @@ export function mount(root, ctx) {
     el('main', { class: 'page-main' },
       el('div', { class: 'page-actions' }, el('button', {
         type: 'button', class: 'btn', text: '‹ 授業の一覧へ', onclick: () => ctx.navigate('t-lessons'),
-      }), el('button', {
+      }), !draft && el('button', {
         type: 'button', class: 'btn', text: '生徒の記録を見る', onclick: () => ctx.navigate('t-review', { classId, lessonId }),
       })), pageMessage, content));
 
@@ -155,6 +160,7 @@ export function mount(root, ctx) {
   function syncControls() {
     if (!alive) return;
     syncTermControls();
+    publish.disabled = linksLocked();
     const infoLocked = !ready || loading || saving || materialBusy || linkBusy || selecting || pending !== null;
     for (const control of infoForm.querySelectorAll('input, select, button')) control.disabled = infoLocked;
     photoButton.disabled = infoLocked;
@@ -180,13 +186,13 @@ export function mount(root, ctx) {
     loading = true;
     pageMessage.textContent = '読みこんでいます…';
     try {
-      const [loadedClasses, loadedLesson] = await Promise.all([ctx.repo.listClasses(), ctx.repo.getLesson(classId, lessonId)]);
+      const [loadedClasses, loadedLesson] = await Promise.all([repo.listClasses(), repo.getLesson(classId, lessonId)]);
       if (!alive) return;
       classes = loadedClasses;
       cls = classes.find((c) => c.id === classId);
       if (!loadedLesson || !cls) { notFound(); return; }
       const [units, loadedThumbs] = await Promise.all([
-        ctx.repo.listUnits(cls.year), ctx.repo.getThumbs(classId, lessonId).catch(() => ({})),
+        repo.listUnits(cls.year), repo.getThumbs(classId, lessonId).catch(() => ({})),
       ]);
       if (!alive) return;
       lesson = loadedLesson;
@@ -201,7 +207,7 @@ export function mount(root, ctx) {
       }
       unit.value = lesson.unitId;
       baseline = snapshot();
-      heading.textContent = `${cls.name}・授業の編集`;
+      heading.textContent = `${cls.name}・${draft ? '下書きの編集' : '授業の編集'}`;
       ready = true;
       content.hidden = false;
       pageMessage.replaceChildren();
@@ -219,6 +225,34 @@ export function mount(root, ctx) {
     }
   }
 
+  async function publishDraft() {
+    if (!draft || linksLocked()) return;
+    if (dirty()) { toast('授業の変更を先に下書きに保存してください。'); return; }
+    if (termInput.value.trim() || linkUrl.value.trim() || linkTitle.value.trim()) {
+      toast('入力中の用語やリンクを先に足すか、入力欄を空にしてください。');
+      return;
+    }
+    saving = true;
+    syncControls();
+    try {
+      const ok = await confirmDialog({
+        title: '授業を配信しますか？',
+        body: `${cls.name} の生徒に「${lesson.title}」とその資料・用語・リンクが見えるようになります。`,
+        okLabel: '配信する', signal: dialogs.signal,
+      });
+      if (!ok || !alive) return;
+      pageMessage.replaceChildren(statusChip('info', '配信しています…'));
+      await repo.publishDraft(classId, lessonId, ctx.now());
+      if (!alive) return;
+      ready = false;
+      toast('授業を配信しました。');
+      await ctx.navigate('t-lesson', { classId, lessonId }, { confirmed: true });
+    } catch {
+      if (alive) pageMessage.replaceChildren(el('p', { class: 'error', role: 'alert',
+        text: '配信を確認できませんでした。授業の一覧で配信状況を確かめてください。' }));
+    } finally { saving = false; syncControls(); }
+  }
+
   async function saveInfo(ev) {
     ev.preventDefault();
     if (!ready || saving || materialBusy || linkBusy || selecting || pending) return;
@@ -234,8 +268,8 @@ export function mount(root, ctx) {
     infoStatus.replaceChildren(statusChip('info', '保存しています…'));
     syncControls();
     try {
-      if (!(await ctx.repo.getLesson(classId, lessonId))) { if (alive) notFound(); return; }
-      await ctx.repo.updateLesson(classId, lessonId, values, ctx.now());
+      if (!(await repo.getLesson(classId, lessonId))) { if (alive) notFound(); return; }
+      await repo.updateLesson(classId, lessonId, values, ctx.now());
       if (!alive) return;
       lesson = { ...lesson, ...values };
       title.value = values.title;
@@ -252,7 +286,7 @@ export function mount(root, ctx) {
 
   function syncTermControls() {
     if (!alive) return;
-    const locked = !ready || loading || termBusy || termLocked || linkBusy;
+    const locked = !ready || loading || (draft && saving) || termBusy || termLocked || linkBusy;
     const full = lessonTerms(lesson).length >= CONFIG.termsPerLesson;
     for (const button of termsSection.querySelectorAll('button')) button.disabled = locked;
     for (const button of suggestions.querySelectorAll('button')) button.disabled = locked || full;
@@ -292,7 +326,7 @@ export function mount(root, ctx) {
     renderSuggestions();
     if (!lesson?.unitId) return;
     try {
-      const found = await ctx.repo.listAllLessons();
+      const found = await repo.listAllLessons();
       if (!alive || id !== suggestionId) return;
       allLessons = found;
       renderSuggestions();
@@ -300,7 +334,7 @@ export function mount(root, ctx) {
   }
 
   async function addTerm(value) {
-    if (!alive || !ready || loading || termBusy || termLocked || linkBusy) return;
+    if (!alive || !ready || loading || (draft && saving) || termBusy || termLocked || linkBusy) return;
     termError.textContent = '';
     const code = checkTerm(value);
     if (code === 'empty') return;
@@ -316,7 +350,7 @@ export function mount(root, ctx) {
     syncControls();
     try {
       const termId = ctx.now().toString(36).padStart(9, '0') + newId(ctx.random, 4);
-      termRequest = ctx.repo.addLessonTerm(classId, lessonId, termId, text, ctx.now());
+      termRequest = repo.addLessonTerm(classId, lessonId, termId, text, ctx.now());
       await termRequest;
       if (!alive) return;
       lesson.terms = { ...lesson.terms, [termId]: text };
@@ -328,12 +362,12 @@ export function mount(root, ctx) {
   }
 
   async function removeTerm(term) {
-    if (!alive || !ready || loading || termBusy || termLocked || linkBusy) return;
+    if (!alive || !ready || loading || (draft && saving) || termBusy || termLocked || linkBusy) return;
     termBusy = true;
     termError.textContent = '';
     syncControls();
     try {
-      termRequest = ctx.repo.removeLessonTerm(classId, lessonId, term.id, ctx.now());
+      termRequest = repo.removeLessonTerm(classId, lessonId, term.id, ctx.now());
       await termRequest;
       if (!alive) return;
       const terms = { ...lesson.terms };
@@ -382,7 +416,7 @@ export function mount(root, ctx) {
     try {
       const id = newId(ctx.random);
       const link = { url: cleaned, title: title.trim(), order: nextLinkOrder(lesson.links) };
-      await ctx.repo.addLessonLink(classId, lessonId, id, link, ctx.now());
+      await repo.addLessonLink(classId, lessonId, id, link, ctx.now());
       if (!alive) return;
       lesson.links = { ...lesson.links, [id]: link };
       renderLinks();
@@ -430,7 +464,7 @@ export function mount(root, ctx) {
     showLinkError();
     syncControls();
     try {
-      await ctx.repo.setLinkOrders(classId, lessonId, orders, ctx.now());
+      await repo.setLinkOrders(classId, lessonId, orders, ctx.now());
       if (!alive) return;
       for (const [id, order] of Object.entries(orders)) lesson.links[id].order = order;
       renderLinks();
@@ -448,7 +482,7 @@ export function mount(root, ctx) {
     try {
       if (!await confirmDialog({ title: 'リンクを消しますか？', body: 'この授業から外します。',
         okLabel: '消す', danger: true, signal: dialogs.signal }) || !alive) return;
-      await ctx.repo.removeLessonLink(classId, lessonId, link.id, ctx.now());
+      await repo.removeLessonLink(classId, lessonId, link.id, ctx.now());
       if (!alive) return;
       delete lesson.links[link.id];
       renderLinks();
@@ -461,6 +495,7 @@ export function mount(root, ctx) {
   function viewMaterial(material) {
     viewer?.close();
     viewer = openViewer({ title: material.name, kind: material.type, load: async () => {
+      if (draft) return ctx.files.loadDraftFile(draftClassId(classId), lessonId, material);
       if (material.type === 'pdf') return ctx.files.loadFile(classId, lessonId, material);
       const images = await ctx.files.loadImages(classId, lessonId, [material]);
       return images[material.id];
@@ -497,7 +532,7 @@ export function mount(root, ctx) {
     materialBusy = true;
     syncControls();
     try {
-      await ctx.repo.setMaterialOrders(classId, lessonId, orders, ctx.now());
+      await repo.setMaterialOrders(classId, lessonId, orders, ctx.now());
       if (!alive) return;
       for (const [id, order] of Object.entries(orders)) lesson.materials[id].order = order;
       renderMaterials();
@@ -516,7 +551,7 @@ export function mount(root, ctx) {
         body: 'この授業から外します。ほかの授業にも付けてある場合、そちらには残ります。',
         okLabel: 'この授業から外す', danger: true, signal: dialogs.signal });
       if (!ok || !alive) return;
-      await removeMaterialFlow({ repo: ctx.repo, files: ctx.files, classId, lessonId, material, now: ctx.now() });
+      await removeMaterialFlow({ repo, files: ctx.files, classId, lessonId, material, now: ctx.now() });
       if (!alive) return;
       delete lesson.materials[material.id];
       delete thumbs[material.id];
@@ -545,7 +580,7 @@ export function mount(root, ctx) {
     syncControls();
     try {
       const others = classes.filter((c) => c.year === cls.year && c.id !== classId);
-      const groups = await Promise.all(others.map(async (other) => ({ cls: other, lessons: await ctx.repo.listLessons(other.id) })));
+      const groups = await Promise.all(others.map(async (other) => ({ cls: other, lessons: await repo.listLessons(other.id) })));
       if (!alive) return;
       const targets = groups.flatMap((group) => group.lessons.filter((other) => other.date === lesson.date).map((other) => ({
         classId: group.cls.id, lessonId: other.id, label: `${group.cls.name}・${other.title}`,
@@ -586,10 +621,12 @@ export function mount(root, ctx) {
       el('div', { class: 'field' }, el('label', { class: 'label', for: 'material-name', text: '名前' }),
         el('p', { class: 'small muted field-hint', text: `1〜${CONFIG.materialNameMax} 文字` }), name),
       el('fieldset', { class: 'lesson-targets' },
-        el('legend', { class: 'label', text: '同じ資料を、ほかのクラスの授業にも付ける' }),
+        el('legend', { class: 'label', text: draft
+          ? '同じ資料を、ほかのクラスの下書きにも付ける' : '同じ資料を、ほかのクラスの授業にも付ける' }),
         targets.length ? el('div', { class: 'check-list' }, targets.map((target) =>
           el('label', { class: 'check-row' }, target.input, el('span', { text: target.label }))))
-          : el('p', { class: 'small', text: '同じ年度のほかのクラスに、同じ日の授業はありません。' })),
+          : el('p', { class: 'small', text: draft
+            ? 'ほかのクラスに同じ日の下書きはありません。' : '同じ年度のほかのクラスに、同じ日の授業はありません。' })),
       progress, error, el('div', { class: 'dialog-actions' }, cancel, add));
     pending = { file, type, targets, kind, name, progress, error, add, cancel, form,
       key: newId(ctx.random, 24), materialId: newId(ctx.random, CONFIG.idLength),
@@ -646,7 +683,7 @@ export function mount(root, ctx) {
     try {
       item.progress.textContent = '付ける先の授業を確かめています…';
       const targets = await Promise.all(item.request.targets.map(async (target) => {
-        const found = await ctx.repo.getLesson(target.classId, target.lessonId);
+        const found = await repo.getLesson(target.classId, target.lessonId);
         if (!found) throw Object.assign(new Error('授業がありません'), { code: 'notfound' });
         // 応答だけ失われて登録済みでも、自分の資料 ID は上限の計算から除く。
         const count = Object.keys(found.materials).filter((id) => id !== item.materialId).length;
@@ -658,7 +695,7 @@ export function mount(root, ctx) {
       item.prepared = await prepareMaterial(item);
       if (!alive) return;
       item.progress.textContent = '送っています…（大きい PDF は 1 分ほどかかります）';
-      await addMaterialFlow({ repo: ctx.repo, files: ctx.files, key: item.key, materialId: item.materialId,
+      await addMaterialFlow({ repo, files: ctx.files, key: item.key, materialId: item.materialId,
         kind: item.request.kind, type: item.type, name: item.request.name, ...item.prepared,
         targets: item.request.targets, now: ctx.now() });
       if (!alive) return;
@@ -685,7 +722,7 @@ export function mount(root, ctx) {
     materialMessage.textContent = '資料の一覧を読みこんでいます…';
     try {
       const [found, images] = await Promise.all([
-        ctx.repo.getLesson(classId, lessonId), ctx.repo.getThumbs(classId, lessonId).catch(() => ({})),
+        repo.getLesson(classId, lessonId), repo.getThumbs(classId, lessonId).catch(() => ({})),
       ]);
       if (!alive) return;
       if (!found) { notFound(); return; }

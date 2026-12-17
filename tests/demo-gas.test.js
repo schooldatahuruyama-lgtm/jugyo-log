@@ -368,3 +368,15 @@ test('生徒の一括取得: 6 個まで受け、合計上限をこえる画像�
   const ids = [large.id, large.id, large.id, large.id, fileIds[0], fileIds[1]];
   assert.deepEqual((await gas.call('getStudentFiles', { fileIds: ids })).missing, fileIds.slice(0, 2));
 });
+
+test('下書きの資料は先生が開いても取り置かず、同じ組の生徒には返さない', async () => {
+  const { gas, net, setUser } = make();
+  const { id } = await gas.call('putMaterial', upload);
+  const material = { id: 'm1', type: 'image', fileId: id };
+  await net.set('lessons/TeacherDraftsc1/l1/materials/m1', material);
+  const files = createFiles({ gas });
+  assert.equal((await files.loadDraftFile('TeacherDraftsc1', 'l1', material)).size, 3);
+  setUser('student');
+  await rejectsCode(files.loadDraftFile('TeacherDraftsc1', 'l1', material), 'notfound');
+  await rejectsCode(gas.call('getMaterials', { ...refs, ids: ['m1'], classId: 'TeacherDraftsc1' }), 'notfound');
+});

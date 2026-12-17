@@ -3,7 +3,7 @@
 // 知っているのはこのモジュールだけ。通信は引数の net（js/net.js の createNet、または js/dev/memory-net.js）で行う。
 // 読んだデータは形を確かめてから返す（欠けや型の違いがあっても落ちない）。
 import { formatStudentId, isStudentId } from './ids.js';
-import { checkUnitName, sortLessons, sortUnits } from './lesson-logic.js';
+import { checkLesson, checkUnitName, sortLessons, sortUnits } from './lesson-logic.js';
 import { normalizeRecord, tileMark, attachmentList } from './record-logic.js';
 import { cleanReply, checkReply, toReply } from './reply-logic.js';
 import { CONFIG } from './config.js';
@@ -141,8 +141,23 @@ const byYearThenName = (a, b) => (b.year - a.year) || a.name.localeCompare(b.nam
 // reserveIds が、ほかの画面と連番が重なったときにやり直す回数
 const RESERVE_TRIES = 3;
 
-export function createRepo(net) {
+// 生徒が読めるのは memberOf に登録された組だけ。通常の組（12 文字）と
+// 重ならない専用の ID に下書きと画像を置き、クラス・名簿には登録しない。
+const DRAFT_PREFIX = 'TeacherDrafts';
+function regularClassId(id) {
+  if (key(id).startsWith(DRAFT_PREFIX)) throw new TypeError('下書き用の場所はクラスに使えません');
+  return id;
+}
+
+export function draftClassId(id) {
+  return DRAFT_PREFIX + regularClassId(id);
+}
+
+export function createRepo(net, { draft = false } = {}) {
+  const lessonClassId = draft ? draftClassId : regularClassId;
   return {
+    forDrafts() { return createRepo(net, { draft: true }); },
+
     // teacherList/<uid> が true なら先生
     async isTeacher(uid) {
       return (await net.get(`teacherList/${key(uid)}`)) === true;
@@ -168,11 +183,11 @@ export function createRepo(net) {
     },
 
     async createClass(id, { year, name }, now) {
-      await net.set(`classes/${key(id)}`, { year, name, createdAt: now });
+      await net.set(`classes/${regularClassId(id)}`, { year, name, createdAt: now });
     },
 
     async renameClass(id, name) {
-      await net.set(`classes/${key(id)}/name`, name);
+      await net.set(`classes/${regularClassId(id)}/name`, name);
     },
 
     // 理科クエストと同じく、今のログイン先が一つに決まる生徒だけ照合する。
@@ -252,30 +267,55 @@ export function createRepo(net) {
 
     // 授業の一覧（日付の新しい順、同じ日付は作成日時の新しい順）
     async listLessons(classId) {
-      const cid = key(classId);
-      return sortLessons(entriesOf(await net.get(`lessons/${cid}`))
-        .map(([id, v]) => toLesson(cid, id, v)));
+      return sortLessons(entriesOf(await net.get(`lessons/${lessonClassId(classId)}`))
+        .map(([id, v]) => toLesson(classId, id, v)));
     },
 
     async getLesson(classId, lessonId) {
-      const cid = key(classId);
       const lid = key(lessonId);
-      const v = await net.get(`lessons/${cid}/${lid}`);
-      return isObj(v) ? toLesson(cid, lid, v) : null;
+      const v = await net.get(`lessons/${lessonClassId(classId)}/${lid}`);
+      return isObj(v) ? toLesson(classId, lid, v) : null;
     },
 
     // 共有ファイルの参照を調べるための全授業。先生だけが読める規則を使う
-    async listAllLessons() {
-      return Object.fromEntries(entriesOf(await net.get('lessons')));
+    async listAllLessons({ includeDrafts = false } = {}) {
+      return Object.fromEntries(entriesOf(await net.get('lessons'))
+        .filter(([id]) => includeDrafts || !id.startsWith(DRAFT_PREFIX)));
+    },
+
+    // 画面の縮小画像は読みこみ失敗時に空になるため、配信する一式を読み直す。
+    async publishDraft(classId, lessonId, now) {
+      const path = `${regularClassId(classId)}/${key(lessonId)}`;
+      const source = `${draftClassId(classId)}/${lessonId}`;
+      const [lesson, images, existing] = await Promise.all([
+        net.get(`lessons/${source}`), net.get(`thumbs/${source}`), net.get(`lessons/${path}`),
+      ]);
+      if (existing || !isObj(lesson) || checkLesson(lesson, { titleMax: CONFIG.lessonTitleMax })) {
+        throw new Error('配信できる下書きがありません');
+      }
+      await net.update('', {
+        [`lessons/${path}`]: { ...lesson, updatedAt: now },
+        [`thumbs/${path}`]: images,
+        [`lessons/${source}`]: null,
+        [`thumbs/${source}`]: null,
+      });
     },
 
     // 複数クラスの授業を、1 回のルート update で一緒に作る
     async createLessons(items, now) {
+      // 古いデータや手動登録に万一同じ ID があれば、生徒が読める場所には保存しない。
+      if (draft && items.length) {
+        const memberships = entriesOf(await net.get('memberOf'));
+        const ids = new Set(items.map((item) => draftClassId(item.classId)));
+        if (memberships.some(([, classes]) => entriesOf(classes).some(([id, member]) => member === true && ids.has(id)))) {
+          throw new Error('下書きの保存先に生徒が登録されています');
+        }
+      }
       const patch = {};
       for (const { classId, lessonId, date, title, unitId } of items) {
         const lesson = { date, title, createdAt: now, updatedAt: now };
         if (unitId) lesson.unitId = unitId;
-        patch[`lessons/${key(classId)}/${key(lessonId)}`] = lesson;
+        patch[`lessons/${lessonClassId(classId)}/${key(lessonId)}`] = lesson;
       }
       if (Object.keys(patch).length === 0) return;
       await net.update('', patch);
@@ -283,7 +323,7 @@ export function createRepo(net) {
 
     // 資料・リンク・用語・作成日時は残し、編集した項目だけを書く。空の単元は外す
     async updateLesson(classId, lessonId, { date, title, unitId }, now) {
-      const path = `lessons/${key(classId)}/${key(lessonId)}`;
+      const path = `lessons/${lessonClassId(classId)}/${key(lessonId)}`;
       await net.update('', {
         [`${path}/date`]: date,
         [`${path}/title`]: title,
@@ -293,27 +333,27 @@ export function createRepo(net) {
     },
 
     async addLessonTerm(classId, lessonId, termId, text, now) {
-      const path = `lessons/${key(classId)}/${key(lessonId)}`;
+      const path = `lessons/${lessonClassId(classId)}/${key(lessonId)}`;
       await net.update('', { [`${path}/terms/${key(termId)}`]: text, [`${path}/updatedAt`]: now });
     },
 
     async removeLessonTerm(classId, lessonId, termId, now) {
-      const path = `lessons/${key(classId)}/${key(lessonId)}`;
+      const path = `lessons/${lessonClassId(classId)}/${key(lessonId)}`;
       await net.update('', { [`${path}/terms/${key(termId)}`]: null, [`${path}/updatedAt`]: now });
     },
 
     async addLessonLink(classId, lessonId, linkId, { url, title, order }, now) {
-      const path = `lessons/${key(classId)}/${key(lessonId)}`;
+      const path = `lessons/${lessonClassId(classId)}/${key(lessonId)}`;
       await net.update('', { [`${path}/links/${key(linkId)}`]: { url, title, order }, [`${path}/updatedAt`]: now });
     },
 
     async removeLessonLink(classId, lessonId, linkId, now) {
-      const path = `lessons/${key(classId)}/${key(lessonId)}`;
+      const path = `lessons/${lessonClassId(classId)}/${key(lessonId)}`;
       await net.update('', { [`${path}/links/${key(linkId)}`]: null, [`${path}/updatedAt`]: now });
     },
 
     async setLinkOrders(classId, lessonId, orders, now) {
-      const path = `lessons/${key(classId)}/${key(lessonId)}`;
+      const path = `lessons/${lessonClassId(classId)}/${key(lessonId)}`;
       const patch = {};
       for (const [id, order] of Object.entries(orders)) patch[`${path}/links/${key(id)}/order`] = order;
       if (Object.keys(patch).length === 0) return;
@@ -542,8 +582,12 @@ export function createRepo(net) {
 
     // 呼ぶ側で、記録が無いことと資料の共有参照を先に確かめる
     async deleteLesson(classId, lessonId) {
-      const cid = key(classId);
+      const cid = lessonClassId(classId);
       const lid = key(lessonId);
+      if (draft) {
+        await net.update('', { [`lessons/${cid}/${lid}`]: null, [`thumbs/${cid}/${lid}`]: null });
+        return;
+      }
       const replies = await net.get(`replies/${cid}/${lid}`, { shallow: true });
       const patch = { [`lessons/${cid}/${lid}`]: null, [`thumbs/${cid}/${lid}`]: null, [`replies/${cid}/${lid}`]: null,
         [`aiSummaries/${cid}/${lid}`]: null };
@@ -556,7 +600,7 @@ export function createRepo(net) {
       const mid = key(materialId);
       const patch = {};
       for (const { classId, lessonId, order } of targets) {
-        const cid = key(classId);
+        const cid = lessonClassId(classId);
         const lid = key(lessonId);
         patch[`lessons/${cid}/${lid}/materials/${mid}`] = { ...material, order };
         if (typeof thumb === 'string') patch[`thumbs/${cid}/${lid}/${mid}`] = thumb;
@@ -568,7 +612,7 @@ export function createRepo(net) {
 
     // この授業からだけ外す。ファイル本体を消せるかは、呼ぶ側で全授業の参照を調べる
     async removeMaterial(classId, lessonId, materialId, now) {
-      const cid = key(classId);
+      const cid = lessonClassId(classId);
       const lid = key(lessonId);
       const mid = key(materialId);
       await net.update('', {
@@ -579,7 +623,7 @@ export function createRepo(net) {
     },
 
     async setMaterialOrders(classId, lessonId, orders, now) {
-      const path = `lessons/${key(classId)}/${key(lessonId)}`;
+      const path = `lessons/${lessonClassId(classId)}/${key(lessonId)}`;
       const patch = {};
       for (const [id, order] of Object.entries(orders)) patch[`${path}/materials/${key(id)}/order`] = order;
       if (Object.keys(patch).length === 0) return;
@@ -588,7 +632,7 @@ export function createRepo(net) {
     },
 
     async getThumbs(classId, lessonId) {
-      return Object.fromEntries(entriesOf(await net.get(`thumbs/${key(classId)}/${key(lessonId)}`))
+      return Object.fromEntries(entriesOf(await net.get(`thumbs/${lessonClassId(classId)}/${key(lessonId)}`))
         .filter(([, v]) => typeof v === 'string'));
     },
 
@@ -770,7 +814,7 @@ export function createRepo(net) {
     // 名簿を変える。members と memberOf を 1 回のルート update で一緒に変える。
     // set: { 生徒 ID: 出席番号 } を置き、remove: [生徒 ID] を外す。変えるものが無ければ書かない
     async saveMembers(classId, { set = {}, remove = [] }) {
-      const cid = key(classId);
+      const cid = regularClassId(classId);
       const patch = {};
       for (const [sid, number] of Object.entries(set)) {
         patch[`members/${cid}/${key(sid)}`] = number;

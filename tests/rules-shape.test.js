@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { createRepo } from '../js/repo.js';
+import { createRepo, draftClassId } from '../js/repo.js';
 import { createMemoryNet } from '../js/dev/memory-net.js';
 import { removeCohort, purgeCohort } from '../js/graduate-flow.js';
 import { cohorts } from '../js/graduate-logic.js';
@@ -859,4 +859,25 @@ test('理解度（records の level と marks）は 1〜4 の整数だけ（小�
     assert.match(expr, /newData\.val\(\) <= 4/);
     assert.match(expr, /newData\.val\(\) % 1 === 0/);
   }
+});
+
+test('下書きと小さい画像は所属先と別の場所に置き、組の生徒が直接指定しても読めない', async () => {
+  const net = createMemoryNet({ initial: { teacherList: { t: true }, accounts: { s: 's26-001' },
+    memberOf: { 's26-001': { c1: true } } } });
+  const repo = createRepo(net).forDrafts();
+  const target = { classId: 'c1', lessonId: 'l1', date: '2026-12-17', title: '実験' };
+  await repo.createLessons([target], 1);
+  await repo.addMaterial([{ ...target, order: 0 }], 'm1', { fileId: 'photo' }, 'preview', 2);
+  const root = snapshot(net.dump());
+  for (const name of ['lessons', 'thumbs']) {
+    const read = new Function('auth', 'root', '$classId', `return (${rules[name].$classId['.read']});`);
+    const id = draftClassId('c1');
+    assert.ok(root.child(name).child(id).child('l1').exists());
+    assert.equal(root.child(name).child('c1').exists(), false);
+    assert.equal(read({ uid: 's' }, root, 'c1'), true);
+    assert.equal(read({ uid: 's' }, root, id), false);
+    assert.equal(read(null, root, id), false);
+    assert.equal(read({ uid: 't' }, root, id), true);
+  }
+  assert.equal(rules.memberOf['.write'], rules.lessons['.read']);
 });

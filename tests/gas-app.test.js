@@ -1048,3 +1048,16 @@ test('生徒の取り出しと削除の例外は server にし、エラーの詳
     assert.deepEqual(call({ op, token: tokS, fileId, fileIds: [fileId] }), { ok: false, error: 'server' });
   }
 });
+
+test('下書きの資料は先生だけが開ける。同じ組の生徒が直接指定しても読めない', () => {
+  const { state, put, getFile, get, fakes } = setup();
+  const { id } = put();
+  const classId = 'TeacherDraftsclassA';
+  state.materials[`lessons/${classId}/lessonA/materials`] = { imageA: { type: 'image', fileId: id, name: '準備中' } };
+  assert.equal(getFile({ classId, token: tokT }).dataB64, PHOTO);
+  const reads = countDriveReads(fakes);
+  assert.deepEqual(getFile(), notfound);
+  assert.deepEqual(getFile({ classId }), notfound);
+  assert.deepEqual(get({ classId }), notfound);
+  assert.deepEqual(reads, []);
+});

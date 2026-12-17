@@ -3,20 +3,20 @@
 import { NetError } from './errors.js';
 import { materialList, fileRefs } from './lesson-logic.js';
 
-export async function deleteLessonFlow({ repo, files, classId, lesson }) {
-  if (await repo.countRecords(classId, lesson.id) > 0) return { deleted: false, reason: 'has-records' };
+export async function deleteLessonFlow({ repo, files, classId, lesson, draft = false }) {
+  if (!draft && await repo.countRecords(classId, lesson.id) > 0) return { deleted: false, reason: 'has-records' };
   const fileIds = new Set(materialList(lesson.materials).map((m) => m.fileId));
   try {
     await repo.deleteLesson(classId, lesson.id);
   } catch (error) {
-    if (error instanceof NetError && error.code === 'denied') return { deleted: false, reason: 'has-records' };
+    if (!draft && error instanceof NetError && error.code === 'denied') return { deleted: false, reason: 'has-records' };
     throw error;
   }
   if (fileIds.size === 0) return { deleted: true, leftover: 0 };
 
   let allLessons;
   try {
-    allLessons = await repo.listAllLessons();
+    allLessons = await repo.listAllLessons({ includeDrafts: true });
   } catch {
     // 授業は消せた。参照を確かめられないファイルは、すべて残す。
     return { deleted: true, leftover: fileIds.size };
