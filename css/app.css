@@ -759,3 +759,17 @@ button.term-pill:disabled { opacity: 0.55; cursor: not-allowed; }
   .rika-week-table thead th:nth-child(3) { width: 18%; }
   .rika-week-table small { font-size: 12px; }
 }
+
+/* 期間指定。小さな画面でも日付入力を親幅に収める */
+.period-picker { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px; margin: 12px 0; }
+.period-picker label { display: grid; min-width: 0; gap: 5px; font-size: 15px; font-weight: 700; }
+.period-picker input[type="date"], .period-picker select {
+  box-sizing: border-box; min-width: 0; max-width: 100%; width: 100%; min-height: 46px;
+  border: 1px solid var(--c-border, #6881ad); border-radius: 10px; background: white;
+  color: inherit; padding: 6px 8px; font: inherit; font-weight: 400; font-size: 16px;
+}
+.period-picker .period-error { grid-column: 1/-1; margin: 0; color: #a02d19; font-size: 16px; }
+@media (max-width: 690px) {
+  .period-picker { grid-template-columns: minmax(0,1fr); }
+  .period-picker label { grid-template-columns: 5em minmax(0,1fr); align-items: center; }
+}
