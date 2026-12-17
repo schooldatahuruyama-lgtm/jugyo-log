@@ -14,6 +14,8 @@ import { aiSummaryBox, createAiSummarySession } from './parts/ai-summary-box.js'
 
 // 選択欄から同じ記録ページへ移る間だけ、作りかけを次の画面へ渡す。
 const aiTransfers = new WeakMap();
+// 個人の記録から戻ったときは同じ表示へ。生徒の文章や ID は持たない。
+const returnViews = new WeakMap();
 
 export function mount(root, ctx) {
   let alive = true;
@@ -38,10 +40,14 @@ export function mount(root, ctx) {
   let records = {};
   let attachmentCounts = new Map();
   let rows = [];
-  let field = 'question';
-  let sort = 'level';
-  let levelKey = null;
-  let category = null;
+  const previous = returnViews.get(ctx.repo);
+  returnViews.delete(ctx.repo);
+  const restored = classId && lessonId && previous?.classId === classId && previous.lessonId === lessonId ? previous : null;
+  let page = restored?.page || 'summary';
+  let field = restored?.field || 'question';
+  let sort = restored?.sort || 'level';
+  let levelKey = restored?.levelKey ?? null;
+  let category = restored?.category ?? null;
   let activeReply = null;
   const metrics = el('div', { class: 'review-metrics', role: 'group', 'aria-label': '生徒の記録を絞り込む' });
   const categories = [
@@ -50,14 +56,14 @@ export function mount(root, ctx) {
   ];
   const metricButtons = categories.map(([key, text, icon]) => {
     const number = el('strong');
-    const button = el('button', { type: 'button', onclick: () => {
+    const button = el('button', { type: 'button', class: `review-metric metric-${key}`, onclick: () => {
       if (!ready || loading) return;
-      category = category === key ? null : key;
+      category = page === 'records' && category === key ? null : key;
       levelKey = null;
       if (category === 'question') { field = 'question'; void loadInkThumbs(field); }
-      renderRows();
-      syncControls();
-    } }, el('span', {}, lessonIcon(icon, 18), text), number);
+      showRecords();
+    } }, el('span', { class: 'metric-icon' }, lessonIcon(icon, 21)),
+    el('span', { class: 'metric-body' }, el('span', { text }), number), lessonIcon('ChevronRight', 16));
     metrics.append(button);
     return { key, text, number, button };
   });
@@ -75,21 +81,31 @@ export function mount(root, ctx) {
   const yearSelect = el('select', { id: 'review-year', onchange: () => changeSelection('year') });
   const classSelect = el('select', { id: 'review-class', onchange: () => changeSelection('class') });
   const lessonSelect = el('select', { id: 'review-lesson', onchange: () => changeSelection('lesson') });
-  const reload = el('button', { type: 'button', class: 'btn', text: '読み直す', onclick: () => load({ chooseClass: !classId }) });
+  const reload = el('button', { type: 'button', class: 'btn review-reload', onclick: () => load({ chooseClass: !classId }) }, lessonIcon('RotateCcw', 17), '読み直す');
   const copy = el('button', { type: 'button', class: 'btn', text: '全員分をコピー', onclick: copyAll });
   const stampAll = el('button', { type: 'button', class: 'btn', text: '全員にスタンプを押す', onclick: stampAllReplies });
   const stampEmpty = el('span', { class: 'small', text: '（押す相手がいません）', hidden: true });
   const stampStatus = el('p', { class: 'reply-status', role: 'status', 'aria-live': 'polite' });
   const pageMessage = el('div', { class: 'page-message', role: 'status', 'aria-live': 'polite' });
-  const chartArea = el('div');
+  const chartArea = el('div', { class: 'review-distribution' });
+  const overview = el('div', { class: 'review-overview' });
+  const sectionSwitch = el('div', { class: 'review-switch', role: 'group', 'aria-label': '記録の表示', hidden: true });
+  const sections = [
+    ['summary', '記録のまとめ', 'ChartNoAxesColumn'], ['ai', 'AIのまとめ', 'Sparkles'], ['records', '生徒別の記録', 'Users'],
+  ].map(([key, label, icon]) => {
+    const button = el('button', { type: 'button', 'aria-controls': `review-${key}-view`,
+      onclick: () => { if (ready && !loading) showPage(key); } }, lessonIcon(icon), label);
+    sectionSwitch.append(button);
+    return { key, button };
+  });
   const summaryArea = el('div', { class: 'review-summary' });
   const listArea = el('div');
   const replyMessage = el('p', { class: 'notice', role: 'status', hidden: true });
   const filterStatus = el('div', { class: 'review-filter-status', role: 'status' });
   const showAll = el('button', { type: 'button', class: 'btn', text: '全員を出す', onclick: () => {
-    const selected = category ? metricButtons.find(({ key }) => key === category)?.button : levelButtons.get(levelKey);
+    const selected = metricButtons.find(({ key }) => key === category)?.button;
     selectLevel(null);
-    selected?.focus();
+    (selected || recordHeading).focus();
   } });
   const copyArea = el('div', { class: 'review-copy-area' });
 
@@ -102,20 +118,20 @@ export function mount(root, ctx) {
     }));
   }
 
-  const content = el('div', { class: 'review-columns', hidden: true },
-    el('section', { class: 'review-chart card', 'aria-labelledby': 'review-level-heading' },
-      el('div', { class: 'review-panel' }, metrics,
-        el('p', { class: 'small' }, lessonIcon('CircleHelp', 16), ' 理解度が未選択でも、保存された疑問やメモを読めます。')),
-      el('h2', { id: 'review-level-heading', text: '理解度' }), chartArea),
-    summaryArea,
-    el('section', { class: 'review-records', 'aria-labelledby': 'review-records-heading' },
-      el('h2', { id: 'review-records-heading', text: '生徒の記録' }),
-      choices('読む項目', [['question', '疑問'], ['learned', '分かったこと']], fieldButtons, (value) => {
-        field = value;
-        void loadInkThumbs(field);
-      }),
-      choices('並び順', [['level', '理解度が低い順'], ['number', '出席番号順']], sortButtons, (value) => { sort = value; }),
-      el('div', { class: 'page-actions' }, copy, stampAll, stampEmpty), stampStatus, copyArea, filterStatus, replyMessage, listArea));
+  const recordHeading = el('h2', { id: 'review-records-heading', tabindex: '-1', text: '生徒別の記録' });
+  const recordArea = el('section', { id: 'review-records-view', class: 'review-records', 'aria-labelledby': 'review-records-heading' },
+    el('div', { class: 'review-record-tools' },
+      recordHeading, filterStatus,
+      el('div', { class: 'review-read-options' },
+        choices('読む項目', [['question', '疑問'], ['learned', '分かったこと']], fieldButtons, (value) => {
+          field = value;
+          void loadInkThumbs(field);
+        }),
+        choices('並び順', [['level', '理解度が低い順'], ['number', '出席番号順']], sortButtons, (value) => { sort = value; })),
+      el('div', { class: 'page-actions' }, copy, stampAll, stampEmpty), stampStatus, copyArea, replyMessage),
+    listArea);
+  const chart = el('section', { class: 'review-chart', 'aria-label': 'クラス全体の記録' }, metrics, overview);
+  const content = el('div', { class: 'review-columns', hidden: true }, chart, summaryArea, recordArea);
   root.replaceChildren(teacherNav(ctx, 'review'),
     el('main', { class: 'page-main review-page' },
       el('div', { class: 'review-title' }, el('h1', { text: '生徒の記録' }),
@@ -125,7 +141,37 @@ export function mount(root, ctx) {
         el('div', { class: 'field' }, el('label', { class: 'label', for: 'review-year', text: '年度' }), yearSelect),
         el('div', { class: 'field' }, el('label', { class: 'label', for: 'review-class', text: 'クラス' }), classSelect),
         el('div', { class: 'field review-lesson-filter' }, el('label', { class: 'label', for: 'review-lesson', text: '授業' }), lessonSelect), reload),
-      pageMessage, content));
+      pageMessage, sectionSwitch, content));
+
+  function showPage(next) {
+    page = next;
+    const isSummary = page === 'summary';
+    for (const { key, button } of sections) button.setAttribute('aria-pressed', String(page === key));
+    chart.hidden = page === 'ai';
+    overview.hidden = !isSummary;
+    summaryArea.hidden = page === 'records';
+    summary.node.hidden = !isSummary;
+    aiSummary.node.hidden = page !== 'ai';
+    recordArea.hidden = page !== 'records';
+    syncControls();
+  }
+
+  function showRecords() {
+    renderRows();
+    showPage('records');
+    // グラフが消えても、移動先と選んだ条件が分かるようにする。
+    recordHeading.focus({ preventScroll: true });
+    const rect = recordArea.getBoundingClientRect();
+    if (rect.top < 0 || rect.top > window.innerHeight - 260 || sectionSwitch.getBoundingClientRect().top < 0) {
+      sectionSwitch.scrollIntoView?.({ block: 'start' });
+    }
+  }
+
+  function openRecord(studentId) {
+    if (!alive || !ready || loading) return;
+    returnViews.set(ctx.repo, { classId, lessonId, page, category, levelKey, field, sort });
+    return ctx.navigate('t-record', { classId, lessonId, studentId });
+  }
 
   function syncControls() {
     if (!alive) return;
@@ -140,11 +186,10 @@ export function mount(root, ctx) {
     showAll.disabled = loading || !ready;
     for (const { key, button } of metricButtons) {
       button.disabled = loading || !ready;
-      button.setAttribute('aria-pressed', String(key === category));
+      button.setAttribute('aria-pressed', String(page === 'records' && key === category));
     }
-    for (const [value, button] of levelButtons) {
+    for (const button of levelButtons.values()) {
       button.disabled = loading || !ready;
-      button.setAttribute('aria-pressed', String(value === levelKey));
     }
     for (const [value, button] of fieldButtons) {
       button.disabled = loading || !ready;
@@ -192,6 +237,7 @@ export function mount(root, ctx) {
   async function changeReview(params) {
     transferringAi = true;
     aiTransfers.set(ctx.repo, aiSession);
+    returnViews.set(ctx.repo, { ...params, page, field, sort });
     try { await ctx.navigate('t-review', params); }
     finally {
       transferringAi = false;
@@ -203,35 +249,38 @@ export function mount(root, ctx) {
     }
   }
 
+  const levelName = (key) => key === 'none' ? '未選択' : levelLabel(key);
+
   function renderChart() {
     levelButtons.clear();
-    const shares = levelShares(levelCounts(people.filter((person) => countedIds.has(person.studentId))));
-    const present = shares.filter((item) => item.count > 0);
-    if (present.length === 0) {
+    const counts = levelCounts(people.filter((person) => countedIds.has(person.studentId)));
+    if (!counts.total) {
       chartArea.replaceChildren(el('p', { text: 'このクラスには、まだ生徒がいません。' }));
       return;
     }
-    const band = el('div', { class: 'review-band', role: 'group', 'aria-label': '理解度でしぼりこむ' }, present.map(({ key, count, percent }) => {
-      const button = el('button', { type: 'button', class: `review-segment review-level-${key}`,
-        text: `${percent}%`, 'aria-label': `${levelLabel(key)} ${percent}%`, 'aria-pressed': String(key === levelKey),
-        onclick: () => selectLevel(levelKey === key ? null : key) });
-      button.style.flexGrow = String(count);
-      levelButtons.set(key, button);
-      return button;
-    }));
-    band.style.minWidth = `${present.length * 56}px`;
-    chartArea.replaceChildren(el('div', { class: 'review-band-scroll' }, band),
-      el('ul', { class: 'review-legend', 'aria-label': '理解度の色' }, shares.map(({ key }) =>
-        el('li', { class: `review-level-${key}` },
-          el('span', { class: 'review-legend-color', 'aria-hidden': 'true' }), el('span', { text: levelLabel(key) })))));
+    const levels = levelShares(counts).map(({ key, count, percent }) => {
+      const fill = el('span');
+      fill.style.width = `${100 * count / counts.total}%`;
+      const label = levelName(key);
+      const row = el(count ? 'button' : 'div', {
+        class: `review-scale review-level-${key}${count ? ' review-segment' : ' is-empty'}`,
+        ...(count ? { type: 'button', 'aria-label': `${label} ${count} 人 ${percent}% の記録を見る`,
+          onclick: () => selectLevel(key) } : {}),
+      }, el('span', { class: 'level-name' }, key === 'none' ? lessonIcon('CircleHelp', 21) : levelFace(key), label),
+      el('span', { class: 'level-track', 'aria-hidden': 'true' }, fill),
+      el('strong', {}, String(count), el('small', { text: '人' })), el('span', { class: 'level-share', text: `${percent}%` }),
+      count ? lessonIcon('ChevronRight', 16) : null);
+      if (count) levelButtons.set(key, row);
+      return row;
+    });
+    chartArea.replaceChildren(...levels);
   }
 
   function selectLevel(value) {
     if (!alive || loading || !ready) return;
     category = null;
     levelKey = value;
-    renderRows();
-    syncControls();
+    showRecords();
   }
 
   function renderFilterStatus() {
@@ -242,9 +291,10 @@ export function mount(root, ctx) {
       return;
     }
     if (levelKey === null) return;
-    filterStatus.append(el('span', {
-      text: `『${levelLabel(levelKey)}』の ${rows.filter((row) => countedIds.has(row.studentId)).length} 人を出しています。`,
-    }), showAll);
+    const count = rows.filter((row) => countedIds.has(row.studentId)).length;
+    const extra = rows.length - count;
+    filterStatus.append(el('span', { text: `『${levelName(levelKey)}』の ${count} 人を出しています。`
+      + (extra ? `ほかに、返事のみの生徒が ${extra} 人います。` : '') }), showAll);
   }
 
   function clearCopy() {
@@ -297,6 +347,7 @@ export function mount(root, ctx) {
     }
     // 名簿にいない人は、どちらの並び順でも最後に残す。
     rows = [...sorted.filter((row) => row.inRoster), ...sorted.filter((row) => !row.inRoster)];
+    recordHeading.textContent = `生徒別の記録（${rows.length}人）`;
     renderFilterStatus();
     if (rows.length === 0) {
       listArea.replaceChildren(el('p', { text: category ? '該当する記録はありません。' : 'このクラスには、まだ生徒がいません。' }));
@@ -318,7 +369,7 @@ export function mount(root, ctx) {
       }
       return el('li', {}, el('button', { type: 'button', class: `review-row review-level-${row.level ?? 'none'}`,
         'aria-label': `${name}の記録を開く`,
-        onclick: () => ctx.navigate('t-record', { classId, lessonId, studentId: row.studentId }) },
+        onclick: () => openRecord(row.studentId) },
       el('span', { class: 'review-row-heading' },
         el('span', { class: 'review-person', text: label }),
         row.level ? levelFace(row.level) : null, statusChip(kind, row.level || !record ? levelLabel(row.level) : '理解度 未選択'),
@@ -455,12 +506,13 @@ export function mount(root, ctx) {
     stampStatus.textContent = '';
     inkThumbs.clear();
     inkViews.clear();
-    content.hidden = true;
+    sectionSwitch.hidden = content.hidden = true;
     summary?.destroy();
     summary = null;
     aiSummary?.destroy();
     aiSummary = null;
     summaryArea.replaceChildren();
+    overview.replaceChildren();
     clearCopy();
     pageMessage.textContent = '読みこんでいます…';
     syncControls();
@@ -507,11 +559,12 @@ export function mount(root, ctx) {
       records = recordsResult.value;
       for (const { key, number } of metricButtons) {
         const count = people.filter((person) => matchesReview(person.record, key)).length;
-        number.textContent = key === 'saved' ? `${count} / ${people.length} 人` : `${count} 人`;
+        number.replaceChildren(document.createTextNode(String(count)),
+          el('small', { text: key === 'saved' ? ` / ${people.length} 人` : ' 人' }));
       }
       // 返事だけの生徒は表示するが、人数とコピーの対象は名簿と記録のままにする。
       countedIds = new Set(people.map((person) => person.studentId));
-      summary = summaryBox({ students: people, records: recordsResult.value,
+      summary = summaryBox({ students: people, records: recordsResult.value, openRecord,
         terms: lessonTerms(lessonResult.value).map((term) => term.text) });
       replies = repliesResult.status === 'fulfilled' ? repliesResult.value : {};
       repliesReady = repliesResult.status === 'fulfilled';
@@ -524,7 +577,10 @@ export function mount(root, ctx) {
       outside.sort((a, b) => a.studentId < b.studentId ? -1 : a.studentId > b.studentId ? 1 : 0);
       people = [...people.filter((person) => person.inRoster), ...outside];
       aiSummary = aiSummaryBox({ session: aiSession, classId, lessonId, lesson: lessonResult.value,
-        students: people, records, navigate: ctx.navigate });
+        students: people, records, navigate: (_, params) => openRecord(params.studentId) });
+      overview.replaceChildren(el('section', { class: 'review-block review-levels', 'aria-labelledby': 'review-level-heading' },
+        el('div', { class: 'review-block-heading' }, el('h2', { id: 'review-level-heading' }, lessonIcon('Gauge', 21), '理解度の内訳'),
+          el('span', { class: 'review-caption', text: `全 ${countedIds.size} 人` })), chartArea), summary.participation);
       summaryArea.replaceChildren(summary.node, aiSummary.node);
       replyMessage.hidden = repliesResult.status === 'fulfilled';
       replyMessage.textContent = repliesResult.status === 'rejected' ? '返事の印を読みこめませんでした。' : '';
@@ -536,7 +592,8 @@ export function mount(root, ctx) {
       renderChart();
       renderRows();
       pageMessage.replaceChildren();
-      content.hidden = false;
+      showPage(page);
+      sectionSwitch.hidden = content.hidden = false;
     } catch {
       if (!stale()) pageMessage.replaceChildren(
         el('p', { class: 'error', text: 'つながりません。もう一度ためしてください。' }),

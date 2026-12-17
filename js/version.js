@@ -1,1 +1,1 @@
-export const VERSION = 'fc8f15e';
+export const VERSION = '57ecd11';
