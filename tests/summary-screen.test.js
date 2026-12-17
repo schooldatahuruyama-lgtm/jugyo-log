@@ -66,18 +66,27 @@ async function setup(t, { records = true, members = true } = {}) {
   return h;
 }
 
-test('練習モードのまとめ: グラフと一覧の間に出し、返事だけの生徒を人数から除く', async (t) => {
+test('練習モードのまとめ: 理解度と記入方法の人数を分けて表示し、返事だけの生徒を人数から除く', async (t) => {
   const h = await setup(t); h.open(); await settle();
   const columns = byClass(h.root, 'review-columns')[0];
   assert.equal(columns.hidden, false);
   assert.ok(columns.children[0].classList.contains('review-chart'));
   assert.equal(columns.children[1].children[0], box(h));
   assert.ok(columns.children[2].classList.contains('review-records'));
-  assert.match(box(h).textContent, /文字で書いた記録を、このアプリの中で数えたものです。手書きは入っていません。/);
-  assert.match(box(h).textContent, /疑問: 文字 3 人・手書き 1 人・まだ 1 人/);
-  assert.match(box(h).textContent, /分かったこと: 文字 2 人・手書き 0 人・まだ 3 人/);
+  assert.equal(box(h).hidden, false);
+  assert.equal(columns.children[2].hidden, true);
+  assert.match(box(h).textContent, /文字で書いた記録を集計しています/);
+  const parts = byClass(h.root, 'summary-part');
+  assert.deepEqual(parts.map((part) => part.textContent), [
+    '疑問4 / 5 人文字3 人手書きのみ1 人未記入1 人', '分かったこと2 / 5 人文字2 人手書きのみ0 人未記入3 人',
+  ]);
+  const tracks = byClass(h.root, 'summary-track');
+  assert.deepEqual(tracks.map((track) => [...track.children].map((bar) => bar.style.width)),
+    [['60%', '20%', '20%'], ['40%', '0%', '60%']]);
+  assert.equal(byClass(h.root, 'review-scale').length, 5);
+  assert.equal(byClass(h.root, 'review-level-4')[0].tagName, 'div');
   assert.deepEqual(termRows(h).map((row) => row.textContent), ['反射2 人0 人', '屈折0 人2 人', '未登場0 人0 人']);
-  assert.match(box(h).textContent, /ほかに、手書きの人が 1 人います。/);
+  assert.match(box(h).textContent, /手書きのみで疑問を書いた生徒が 1 人います。/);
   assert.equal(byClass(h.root, 'review-row').length, 6);
   assert.equal(byClass(h.root, 'reply-mark').length, 1);
   assert.doesNotMatch(box(h).textContent, /s26-/);
@@ -96,23 +105,40 @@ test('練習モードのまとめ: 用語の行で開閉し、別の言葉に切
   const row = termRows(h)[0];
   const term = buttons(row, '反射')[0];
   assert.equal(term.getAttribute('aria-expanded'), 'false');
-  row.fire('click', { target: row.children[1] });
+  term.click();
   assert.equal(term.getAttribute('aria-expanded'), 'true');
   assert.equal(details().hidden, false);
-  assert.match(details().textContent, /疑問1 番反射とガラス\n<x>2 番反射とガラス分かったこと（ありません）/);
+  assert.match(details().textContent, /疑問（2 人）分かったこと（0 人）1 番反射とガラス\n<x>2 番反射とガラス/);
+  assert.equal(buttons(details(), '分かったこと（0 人）')[0].disabled, true);
   assert.equal(all(details(), (node) => node.tagName === 'x').length, 0);
-  term.click();
+  assert.equal(details().open, true);
+  assert.equal(document.activeElement.getAttribute('aria-label'), '閉じる');
+  details().fire('cancel');
+  assert.equal(details().open, false);
+  assert.equal(document.activeElement, term);
   assert.equal(term.getAttribute('aria-expanded'), 'false');
   assert.equal(details().hidden, true);
   term.click();
+  document.activeElement.click();
+  assert.equal(details().hidden, true);
   const word = buttons(box(h), 'ガラス（3 人）')[0]; word.click();
   assert.equal(term.getAttribute('aria-expanded'), 'false');
   assert.equal(word.getAttribute('aria-expanded'), 'true');
-  assert.match(details().textContent, /名簿にいないガラス分かったこと1 番屈折とガラス/);
+  assert.match(details().textContent, /名簿にいないガラス/);
+  buttons(details(), '分かったこと（1 人）')[0].click();
+  assert.match(details().textContent, /1 番屈折とガラス/);
+  assert.doesNotMatch(details().textContent, /名簿にいないガラス/);
   assert.doesNotMatch(details().textContent, /s26-/);
+  details().fire('cancel');
+  const learned = buttons(termRows(h)[1], '2 人')[0];
+  learned.click();
+  assert.equal(buttons(details(), '分かったこと（2 人）')[0].getAttribute('aria-pressed'), 'true');
+  assert.match(details().textContent, /1 番屈折とガラス2 番屈折/);
+  details().fire('cancel');
+  assert.equal(document.activeElement, learned);
   buttons(box(h), '未登場')[0].click();
   assert.equal(word.getAttribute('aria-expanded'), 'false');
-  assert.equal(details().textContent, '「未登場」を書いた生徒疑問（ありません）分かったこと（ありません）');
+  assert.match(details().textContent, /この用語を書いた生徒はいません。/);
 });
 
 test('練習モードのまとめ: 既存の絞りこみで変わらず、通信を追加しない', async (t) => {
@@ -122,8 +148,11 @@ test('練習モードのまとめ: 既存の絞りこみで変わらず、通信
   byClass(h.root, 'review-segment')[0].click();
   buttons(h.root, '出席番号順')[0].click();
   assert.equal(box(h).textContent, before);
+  buttons(h.root, '記録のまとめ')[0].click();
   buttons(box(h), '反射')[0].click();
+  details().fire('cancel');
   buttons(box(h), 'ガラス（3 人）')[0].click();
+  details().fire('cancel');
   buttons(box(h), 'まとめをコピー')[0].click(); await settle();
   assert.equal(h.calls.length, 7);
 });
@@ -162,13 +191,17 @@ test('練習モードのまとめ: 授業とクラスの切りかえで、用語
 test('練習モードのまとめ: 個人の記録から戻ると、一覧と同じ最新の内容を出す', async (t) => {
   const h = await setup(t); h.open(); await settle();
   buttons(box(h), '反射')[0].click();
-  byClass(h.root, 'review-row').find((row) => row.getAttribute('aria-label') === '1 番の記録を開く').click(); await settle();
+  const opened = details();
+  byClass(opened, 'summary-excerpts')[0].children[0].children[0].click(); await settle();
+  assert.equal(opened.open, false);
+  assert.equal(h.route.params.studentId, ids.studentId);
   assert.equal(h.route.name, 't-record');
   assert.equal(box(h), undefined);
   await h.repo.saveRecord(ids.classId, ids.lessonId, ids.studentId, { level: 1, question: '戻ったときの電流' }, h.now());
   buttons(h.root, '‹ 一覧へ')[0].click(); await settle();
   assert.equal(h.route.name, 't-review');
   assert.equal(details().hidden, true);
+  assert.equal(box(h).hidden, false);
   assert.match(box(h).textContent, /1 番戻ったときの電流/);
   assert.match(byClass(h.root, 'review-row')[0].textContent, /戻ったときの電流/);
 });
@@ -177,6 +210,7 @@ test('練習モードのまとめ: コピーは人数とまとめだけ、既存
   const h = await setup(t); h.open(); await settle();
   const copies = []; navigator.clipboard = { writeText: async (text) => { copies.push(text); } };
   buttons(box(h), '反射')[0].click();
+  details().fire('cancel');
   buttons(box(h), 'まとめをコピー')[0].click(); await settle();
   assert.match(copies[0], /疑問: 文字 3 人・手書き 1 人・まだ 1 人/);
   assert.match(copies[0], /反射: 2 人 \/ 0 人/);
@@ -185,6 +219,7 @@ test('練習モードのまとめ: コピーは人数とまとめだけ、既存
   assert.match(copies[0], /名簿にいない: ガラス/);
   assert.doesNotMatch(copies[0], /s26-|「反射」を書いた生徒/);
   assert.match(document.body.textContent, /まとめをコピーしました。/);
+  buttons(h.root, '生徒別の記録')[0].click();
   buttons(h.root, '全員分をコピー')[0].click(); await settle();
   assert.equal(copies[1], '反射とガラス <x>\n反射とガラス\nガラス\n（手書き 1 件は含まれていません）');
 });
@@ -240,4 +275,48 @@ test('練習モードのまとめ: 用語がなければ表を出さず、長い
   assert.equal(byClass(box(h), 'summary-table').length, 0);
   assert.equal(byClass(box(h), 'summary-text')[0].textContent, long);
   assert.equal(all(box(h), (node) => node.tagName === '文字').length, 0);
+});
+
+test('理解度の人数から生徒別へ移り、個人の記録から戻っても同じ絞り込みと読む項目を保つ', async (t) => {
+  const h = await setup(t); h.open(); await settle();
+  const shown = (label) => buttons(h.root, label)[0].getAttribute('aria-pressed') === 'true';
+  assert.ok(shown('記録のまとめ'));
+  byClass(h.root, 'review-level-2')[0].click();
+  assert.ok(shown('生徒別の記録'));
+  assert.equal(byClass(h.root, 'review-records')[0].hidden, false);
+  assert.equal(byClass(h.root, 'review-overview')[0].hidden, true);
+  assert.equal(byClass(h.root, 'review-summary')[0].hidden, true);
+  assert.equal(document.activeElement, document.getElementById('review-records-heading'));
+  assert.match(byClass(h.root, 'review-filter-status')[0].textContent, /あまり分からなかった.*2 人/);
+  buttons(h.root, '分かったこと')[0].click();
+  buttons(h.root, '出席番号順')[0].click();
+  byClass(h.root, 'review-row')[0].click(); await settle();
+  buttons(h.root, '‹ 一覧へ')[0].click(); await settle();
+  assert.ok(shown('生徒別の記録') && shown('分かったこと') && shown('出席番号順'));
+  assert.equal(byClass(h.root, 'review-row').length, 2);
+  buttons(h.root, '全員を出す')[0].click();
+  assert.equal(byClass(h.root, 'review-row').length, 6);
+  buttons(h.root, '記録のまとめ')[0].click();
+  assert.equal(byClass(h.root, 'review-overview')[0].hidden, false);
+  assert.equal(byClass(h.root, 'review-records')[0].hidden, true);
+});
+
+test('別の授業では生徒別の表示と並び順を保ち、前の授業の絞り込みを解除する', async (t) => {
+  const h = await setup(t);
+  await h.repo.saveRecord(ids.classId, 'NextLesson', ids.studentId, { learned: '次の授業で分かったこと' }, h.now());
+  h.open(); await settle();
+  byClass(h.root, 'metric-question')[0].click();
+  buttons(h.root, '分かったこと')[0].click();
+  buttons(h.root, '出席番号順')[0].click();
+  assert.match(byClass(h.root, 'review-filter-status')[0].textContent, /疑問あり/);
+  const lesson = document.getElementById('review-lesson');
+  lesson.value = 'NextLesson'; lesson.fire('change'); await settle();
+  assert.equal(h.route.params.lessonId, 'NextLesson');
+  for (const label of ['生徒別の記録', '分かったこと', '出席番号順']) {
+    assert.equal(buttons(h.root, label)[0].getAttribute('aria-pressed'), 'true');
+  }
+  assert.equal(byClass(h.root, 'review-filter-status')[0].textContent, '');
+  assert.equal(byClass(h.root, 'review-row').length, 4);
+  assert.match(byClass(h.root, 'review-records')[0].textContent, /次の授業で分かったこと/);
+  assert.doesNotMatch(byClass(h.root, 'review-records')[0].textContent, /反射とガラス/);
 });
