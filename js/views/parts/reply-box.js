@@ -30,7 +30,7 @@ export function replyBox({ ctx, classId, lessonId, studentId, readOnly = false, 
   const body = el('div', { class: 'lesson-section-body' });
   const node = el('section', { class: 'reply-box', hidden: readOnly, 'aria-labelledby': 'reply-heading' },
     el('header', { class: 'lesson-section-band' },
-      el('h2', { id: 'reply-heading' }, headingIcon('teacher'), el('span', { text: '先生から' }))), body);
+      el('h2', { id: 'reply-heading' }, headingIcon('reply'), el('span', { text: '先生から' }))), body);
 
   const draft = () => ({ text: text.value, seen: saved?.seen === true });
   const state = () => replyEditState(draft(), saved, busy || confirming || !ready);

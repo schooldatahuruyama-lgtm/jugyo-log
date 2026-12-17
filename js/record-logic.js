@@ -16,6 +16,13 @@ export function emptyRecord() {
   return { memo: '', level: null, learned: '', question: '' };
 }
 
+// 解決のメモは授業中の文字の自動保存とは別に扱い、ほかの端末の書きかけを上書きしない。
+export function readResolution(value) {
+  if (!isObj(value) || typeof value.solved !== 'boolean'
+    || typeof value.memo !== 'string' || value.memo.length > 1200) return null;
+  return { solved: value.solved, memo: value.memo };
+}
+
 export function normalizeRecord(v, { max }) {
   const record = isObj(v) ? v : {};
   const text = (value) => (typeof value === 'string' ? value.slice(0, max) : '');

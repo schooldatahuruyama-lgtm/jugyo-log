@@ -1,10 +1,12 @@
 // 授業のタイル。小さい画像は見えるときだけ読み、横にすべらせても授業を開かない。
-import { el, statusChip } from '../../ui.js';
+import { el } from '../../ui.js';
+import { lessonCover } from './lesson-display.js';
+import { lessonIcon } from './lesson-icon.js';
 import { dateLabel, thumbOrder } from '../../lesson-logic.js';
 import { swipeDecision, stepIndex } from '../../student-list-logic.js';
 import { mergedTerms, termKey } from '../../term-logic.js';
 
-export function lessonTile({ lesson, myTerms, query = '', mark, hasReply = false, pending, loadThumbs, onOpen, swipe }) {
+export function lessonTile({ lesson, unit, readRecord, myTerms, query = '', mark, hasReply = false, pending, loadThumbs, onOpen, swipe }) {
   let alive = true;
   let loaded = false;
   let opened = false;
@@ -15,7 +17,7 @@ export function lessonTile({ lesson, myTerms, query = '', mark, hasReply = false
   const listeners = [];
   const title = lesson.title || '（授業名なし）';
   const date = dateLabel(lesson.date);
-  const placeholder = el('span', { class: 'lesson-tile-placeholder', text: title });
+  const placeholder = lessonCover(lesson, unit);
   const image = el('img', { hidden: true, draggable: 'false', alt: '' });
   const frame = el('div', { class: 'lesson-tile-frame' }, placeholder, image);
   const dots = el('div', { class: 'lesson-tile-dots', role: 'img' });
@@ -24,7 +26,8 @@ export function lessonTile({ lesson, myTerms, query = '', mark, hasReply = false
   const controls = el('div', { class: 'lesson-tile-controls', hidden: true }, prev, dots, next);
   const openButton = el('button', {
     type: 'button', class: 'lesson-tile-open', 'aria-label': `${date} ${title} を開く`,
-  }, el('span', { class: 'lesson-date', text: date }), el('span', { class: 'lesson-title', text: title }));
+  }, el('span', { class: 'lesson-title', text: title }),
+  el('span', { class: 'lesson-date' }, lessonIcon('CalendarDays', 15), date, unit ? `　${unit}` : null));
   const key = termKey(query);
   const terms = mergedTerms(lesson, myTerms);
   const matches = (term) => Boolean(key && termKey(term.text).includes(key));
@@ -33,15 +36,25 @@ export function lessonTile({ lesson, myTerms, query = '', mark, hasReply = false
     terms.slice(0, 3).map((term) => el('span', {
       class: `term-pill term-pill-small${matches(term) ? ' is-match' : ''}`, text: term.text,
     })), terms.length > 3 ? el('span', { class: 'term-more', text: `ほか ${terms.length - 3}` }) : null) : null;
-  // 印を読めなかった場合は、mark を渡さず、未入力という印も出さない。
+  // 理解度と保存の有無は別。印がなくてもメモや疑問が保存されている場合がある。
+  const saved = el('span', { class: 'save-mark' });
+  const action = el('span');
+  const jump = el('button', { type: 'button', class: 'tile-action', onclick: open }, action, lessonIcon('ChevronRight', 16));
+  function saveState(state) {
+    const [icon, text] = { pending: ['WifiOff', '未送信'], saved: ['CloudCheck', '保存済み'],
+      empty: ['BookOpen', '未記録'], unknown: ['CircleHelp', '未確認'] }[state];
+    saved.className = `save-mark is-${state}`;
+    saved.replaceChildren(lessonIcon(icon, 16), document.createTextNode(text));
+    action.textContent = state === 'empty' ? '記録する' : state === 'unknown' ? '開く' : '見返す';
+  }
+  saveState(pending ? 'pending' : mark === 'done' ? 'saved' : 'unknown');
   const record = el('div', { class: 'lesson-tile-record' },
     el('div', { class: 'lesson-tile-marks' },
-      mark === 'done' ? statusChip('ok', '記録あり') : null,
-      mark === 'todo' ? statusChip('warn', '振り返りがまだ') : null,
-      hasReply ? el('span', { class: 'reply-mark', text: '💬 先生から' }) : null,
-      pending ? statusChip('danger', 'まだ保存できていません') : null));
+      mark ? el('span', { class: `level-mark ${mark}` },
+        lessonIcon(mark === 'done' ? 'CircleCheck' : 'CircleDot', 16), mark === 'done' ? '理解度 選択済み' : '理解度 未選択') : null,
+      hasReply ? el('span', { class: 'reply-mark', text: '💬 先生から' }) : null), jump);
   const node = el('article', { class: 'lesson-tile' },
-    el('div', { class: 'lesson-tile-materials' }, frame, controls),
+    el('div', { class: 'lesson-tile-materials' }, frame, saved, controls),
     openButton, termsArea, record);
 
   function listen(target, type, handler) {
@@ -127,6 +140,11 @@ export function lessonTile({ lesson, myTerms, query = '', mark, hasReply = false
     if (!alive || loaded) return;
     loaded = true;
     observer?.disconnect();
+    if (!pending && mark !== 'done' && readRecord && observer) {
+      void readRecord().then((value) => {
+        if (alive) saveState(value ? 'saved' : 'empty');
+      }).catch(() => { /* 通信中や失敗時には「未記録」と決めつけない。 */ });
+    }
     try {
       const thumbs = await loadThumbs();
       if (!alive) return;

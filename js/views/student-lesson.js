@@ -8,6 +8,8 @@ import { materialPane } from './parts/material-pane.js';
 import { linkPane } from './parts/link-pane.js';
 import { attachmentPane } from './parts/attachment-pane.js';
 import { headingIcon } from './parts/heading-icon.js';
+import { lessonIcon, levelFace } from './parts/lesson-icon.js';
+import { reflectionHints } from './parts/reflection-hints.js';
 import { termRow } from './parts/term-row.js';
 import { inkField } from './parts/ink-field.js';
 import { replyBox } from './parts/reply-box.js';
@@ -59,10 +61,11 @@ export function mount(root, ctx) {
   const attachmentsArea = el('div');
   const termsArea = el('div');
   const reflectionStatus = el('span', { class: 'reflection-status', role: 'status' });
+  const hints = reflectionHints();
 
-  function sectionHeading(id, kind, title, description, status = null) {
+  function sectionHeading(id, kind, title, description, ...actions) {
     return el('header', { class: 'lesson-section-band' },
-      el('h2', { id }, headingIcon(kind), el('span', { text: title })), status,
+      el('h2', { id }, headingIcon(kind), el('span', { text: title })), ...actions,
       el('p', { class: 'lesson-section-description', text: description }));
   }
 
@@ -73,15 +76,17 @@ export function mount(root, ctx) {
     counts[key] = el('p', { id: `${id}-count`, class: 'small student-record-count' });
     const textArea = el('div', {}, fields[key], counts[key]);
     const inkArea = el('div', { hidden: true });
-    const textButton = el('button', { type: 'button', text: '文字', 'aria-pressed': 'true',
-      onclick: () => setWritingMode(key, 'text') });
-    const inkButton = el('button', { type: 'button', text: '手書き', 'aria-pressed': 'false',
-      onclick: () => setWritingMode(key, 'ink') });
-    writingFields[key] = { label, mode: 'text', textArea, inkArea, textButton, inkButton };
+    const textLabel = el('span', { text: '文字' });
+    const inkLabel = el('span', { text: '手書き' });
+    const textButton = el('button', { type: 'button', 'aria-pressed': 'true',
+      onclick: () => setWritingMode(key, 'text') }, lessonIcon('Keyboard', 18), textLabel);
+    const inkButton = el('button', { type: 'button', 'aria-pressed': 'false',
+      onclick: () => setWritingMode(key, 'ink') }, lessonIcon('PenLine', 17), inkLabel);
+    writingFields[key] = { label, mode: 'text', textArea, inkArea, textButton, inkButton, textLabel, inkLabel };
     return el('div', { class: 'field' }, el('div', { class: 'student-writing-heading' },
       el('label', { class: 'label', for: id, text: label }),
       el('div', { class: 'student-writing-switch', role: 'group', 'aria-label': `${label}の書き方` }, textButton, inkButton)),
-    textArea, inkArea);
+    key === 'memo' ? null : hints.field(key, fields[key]), textArea, inkArea);
   }
 
   function syncWritingMode(key) {
@@ -89,12 +94,12 @@ export function mount(root, ctx) {
     const isInk = entry.mode === 'ink';
     entry.textArea.hidden = isInk;
     entry.inkArea.hidden = !isInk;
-    for (const [button, name, selected, filled] of [
-      [entry.textButton, '文字', !isInk, record[key].length > 0],
-      [entry.inkButton, '手書き', isInk, inkFields[key]?.hasInk()],
+    for (const [button, label, name, selected, filled] of [
+      [entry.textButton, entry.textLabel, '文字', !isInk, record[key].length > 0],
+      [entry.inkButton, entry.inkLabel, '手書き', isInk, inkFields[key]?.hasInk()],
     ]) {
       button.setAttribute('aria-pressed', String(selected));
-      button.textContent = `${name}${!selected && filled ? ' ●' : ''}`;
+      label.textContent = `${name}${!selected && filled ? ' ●' : ''}`;
       button.setAttribute('aria-label', `${name}${!selected && filled ? '（書いてあります）' : ''}`);
     }
   }
@@ -108,11 +113,12 @@ export function mount(root, ctx) {
 
   const memo = textField('memo', 'メモ', 7);
   const levels = el('fieldset', { class: 'student-record-levels' },
-    el('legend', { class: 'label', text: '今日の理解度' }),
+    el('legend', { class: 'label' }, lessonIcon('Gauge', 20), '今日の理解度'),
     el('div', { class: 'student-record-level-buttons' }, LEVELS.map((level) => {
-      const button = el('button', { type: 'button', class: 'btn', text: level.label, 'aria-pressed': 'false',
-        onclick: () => editRecord(level.value) });
-      levelButtons.set(level.value, button);
+      const label = el('span', { text: level.label });
+      const button = el('button', { type: 'button', class: 'btn', 'aria-pressed': 'false',
+        onclick: () => editRecord(level.value) }, levelFace(level.value), label);
+      levelButtons.set(level.value, { button, label });
       return button;
     })));
   const content = el('div', { class: 'student-lesson-columns', hidden: true },
@@ -122,11 +128,11 @@ export function mount(root, ctx) {
     el('section', { class: 'student-lesson-mine', 'aria-labelledby': 'student-mine-heading' },
       sectionHeading('student-mine-heading', 'mine', '自分の記録', '授業中に気づいたことを書きます。'),
       el('div', { class: 'lesson-section-body' },
-        el('div', { class: 'term-heading' }, el('h3', { text: '重要用語' }),
+        el('div', { class: 'term-heading' }, el('h3', {}, lessonIcon('Bookmark', 20), '重要用語'),
           el('span', { class: 'small', text: '自分で足した用語は、押すと外せます。' })), termsArea, memo,
-        el('h3', { text: '自分の写真・PDF' }), attachmentsArea)),
-    el('section', { class: 'student-lesson-reflection', 'aria-labelledby': 'student-reflection-heading' },
-      sectionHeading('student-reflection-heading', 'reflect', '振り返り', '授業の終わりに書きます。', reflectionStatus),
+        el('h3', {}, lessonIcon('Paperclip', 20), '自分の写真・PDF'), attachmentsArea)),
+    el('section', { class: 'student-lesson-reflection has-hints', 'aria-labelledby': 'student-reflection-heading' },
+      sectionHeading('student-reflection-heading', 'reflect', '振り返り', '授業の終わりに書きます。', hints.toggle, reflectionStatus),
       el('div', { class: 'lesson-section-body' }, levels,
         el('div', { class: 'student-reflection-fields' },
           textField('learned', '分かったこと・学んだこと', 4),
@@ -154,15 +160,15 @@ export function mount(root, ctx) {
   const goHome = () => ctx.navigate('home', { classId });
   root.replaceChildren(el('div', { class: 'student-page' }, el('main', { class: 'student-lesson-page' },
     el('header', { class: 'student-lesson-header' },
-      el('button', { type: 'button', class: 'btn', text: '‹ 一覧へ', onclick: goHome }),
+      el('button', { type: 'button', class: 'btn', onclick: goHome }, lessonIcon('ArrowLeft'), '一覧へ'),
       el('div', { class: 'student-lesson-title' }, date, heading),
       el('div', { class: 'student-lesson-states' }, saveStatus, connectionStatus)),
     draftWarning, pageMessage, content)));
 
   function statusText(kind, label) {
-    const icons = { ok: '✓', warn: '！', danger: '■' };
+    const icons = { ok: 'CloudCheck', warn: 'CircleAlert', danger: 'CircleX', info: 'Clock3' };
     return el('span', { class: `student-status-text student-status-${kind}` },
-      icons[kind] ? el('span', { 'aria-hidden': 'true', text: `${icons[kind]} ` }) : null,
+      lessonIcon(icons[kind], 18),
       el('span', { text: label }));
   }
 
@@ -194,8 +200,10 @@ export function mount(root, ctx) {
   function syncRecord() {
     const filled = LEVELS.some((level) => level.value === record.level);
     reflectionStatus.classList.toggle('is-complete', filled);
-    const statusText = filled ? '✓ 記入済み' : '！ 未記入';
-    if (reflectionStatus.textContent !== statusText) reflectionStatus.textContent = statusText;
+    const levelStatus = filled ? '理解度 選択済み' : '理解度 未選択';
+    if (reflectionStatus.textContent !== levelStatus) {
+      reflectionStatus.replaceChildren(lessonIcon(filled ? 'CircleCheck' : 'CircleDot', 16), document.createTextNode(levelStatus));
+    }
     for (const key of Object.keys(fields)) {
       // 同じ文字を入れ直さず、変換中のカーソルやフォーカスを保つ。
       if (fields[key].value !== record[key]) fields[key].value = record[key];
@@ -206,9 +214,9 @@ export function mount(root, ctx) {
     }
     for (const level of LEVELS) {
       const selected = record.level === level.value;
-      const button = levelButtons.get(level.value);
+      const { button, label } = levelButtons.get(level.value);
       button.setAttribute('aria-pressed', String(selected));
-      button.textContent = `${selected ? '✓ ' : ''}${level.label}`;
+      label.textContent = `${selected ? '✓ ' : ''}${level.label}`;
     }
   }
 
@@ -305,8 +313,9 @@ export function mount(root, ctx) {
         entry.inkArea.replaceChildren(inkFields[field].node);
         entry.mode = inkFields[field].hasInk() && record[field].length === 0 ? 'ink' : 'text';
       }
-      date.textContent = dateLabel(lesson.date);
+      date.replaceChildren(lessonIcon('CalendarDays', 16), document.createTextNode(dateLabel(lesson.date)));
       heading.textContent = lesson.title;
+      hints.setLesson(lesson);
       syncRecord();
       ready = true;
       content.hidden = false;
