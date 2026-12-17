@@ -1,6 +1,7 @@
 // 授業の情報と資料の編集（#/t/lesson/<classId>/<lessonId>）。
 import { el, confirmDialog, toast, statusChip } from '../ui.js';
 import { draftClassId } from '../repo.js';
+import { lessonIcon } from './parts/lesson-icon.js';
 import { CONFIG } from '../config.js';
 import { newId } from '../ids.js';
 import { checkLesson, sortUnits, materialList, nextOrder, moveInOrder } from '../lesson-logic.js';
@@ -80,7 +81,7 @@ export function mount(root, ctx) {
   const termAdd = el('button', { type: 'submit', class: 'btn', text: '＋ 足す' });
   const suggestions = el('div', { class: 'term-suggestions', hidden: true });
   const termsSection = el('section', { class: 'card lesson-terms', 'aria-labelledby': 'lesson-terms-heading' },
-    el('h2', { id: 'lesson-terms-heading', text: '重要用語' }), termList,
+    el('h2', { id: 'lesson-terms-heading' }, lessonIcon('Bookmark', 23), ' 重要用語'), termList,
     el('form', { class: 'term-input-row', novalidate: true,
       onsubmit: (ev) => { ev.preventDefault(); void addTerm(termInput.value); } }, termInput, termAdd),
     el('p', { id: 'lesson-term-hint', class: 'small term-message', text: '人の名前など、個人が分かる言葉は入れないでください。' }),
@@ -105,7 +106,7 @@ export function mount(root, ctx) {
     el('p', { text: 'YouTube の動画は、生徒の画面の中で再生されます。そのほかのサイトは、別のタブで開きます。' }),
     linkForm, linkError, linksArea);
   const heading = el('h1', { class: 'lesson-edit-heading', text: '授業の編集' });
-  const publish = el('button', { type: 'button', class: 'btn btn-primary', text: '配信する', onclick: publishDraft });
+  const publish = el('button', { type: 'button', class: 'btn btn-primary', onclick: publishDraft }, lessonIcon('Send'), '配信する');
   const content = el('div', { hidden: true }, heading,
     el('div', { class: 'lesson-visibility' }, lessonStatus(draft),
       el('span', { text: draft ? '先生だけが見られます。' : 'このクラスの生徒に公開中です。' }),
@@ -114,7 +115,7 @@ export function mount(root, ctx) {
       })),
     el('div', { class: 'lesson-edit-top' }, infoForm, termsSection),
     el('section', { class: 'lesson-materials', 'aria-label': '授業の資料' },
-      el('h2', { text: '授業の資料' }),
+      el('h2', {}, lessonIcon('BookOpen', 23), ' 授業の資料'),
       el('div', { class: 'page-actions' }, photoButton, pdfButton, imageInput, pdfInput),
       formArea, materialMessage, listArea), linksSection);
   const pageMessage = el('div', { class: 'page-message', role: 'status', 'aria-live': 'polite' });

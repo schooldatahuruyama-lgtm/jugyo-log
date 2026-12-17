@@ -11,6 +11,9 @@ import { pendingLessonCount, pendingLessons, resendDrafts } from '../record-flow
 import { resendInkDrafts } from '../ink-flow.js';
 import { warmLessons } from '../offline-warm.js';
 import { inkThumb } from '../ink-thumb.js';
+import { lessonIcon } from './parts/lesson-icon.js';
+import { lessonDisplay, brand } from './parts/lesson-display.js';
+import { studentNotebook } from './parts/student-notebook.js';
 import { lessonTile } from './parts/lesson-tile.js';
 
 export function mount(root, ctx) {
@@ -22,6 +25,8 @@ export function mount(root, ctx) {
   let units = [];
   let marks = null;
   let replyMarks = {};
+  let page = 'lessons';
+  const records = new Map();
   let myTerms = {};
   let termsReady = false;
   let query = '';
@@ -43,6 +48,17 @@ export function mount(root, ctx) {
   const message = el('div', { class: 'page-message', 'aria-live': 'polite' });
   const pendingArea = el('div', { class: 'pending-area', role: 'status' });
   const listArea = el('div', { class: 'student-lessons' });
+  function readRecord(id) {
+    if (!records.has(id)) {
+      const request = ctx.repo.getRecord(current.id, id, studentId);
+      records.set(id, request);
+      request.catch(() => { if (records.get(id) === request) records.delete(id); });
+    }
+    return records.get(id);
+  }
+  const notebook = studentNotebook({ ctx, studentId, readRecord, invalidate: (id) => records.delete(id),
+    openLesson: (lessonId) => go('lesson', { classId: current.id, lessonId }) });
+  const display = lessonDisplay(() => { if (ready && page === 'lessons') renderLessons(); });
   const yearSelect = el('select', {
     'aria-label': '年度',
     onchange: async () => {
@@ -58,7 +74,7 @@ export function mount(root, ctx) {
   const filters = el('div', { class: 'student-filters', hidden: true },
     el('label', { class: 'field' }, el('span', { class: 'label', text: '年度' }), yearSelect),
     el('div', { class: 'student-order', role: 'group', 'aria-label': '授業の並べ方' }, dateButton, unitButton), exportButton);
-  const searchInput = el('input', { id: 'lesson-term-search', type: 'search', placeholder: '用語でさがす（例: 反射）',
+  const searchInput = el('input', { id: 'lesson-term-search', type: 'search', placeholder: '授業名・単元・用語で検索',
     oninput: () => {
       searchClear.hidden = searchInput.value === '';
       clearTimer(searchTimer);
@@ -69,16 +85,20 @@ export function mount(root, ctx) {
   const searchStatus = el('p', { class: 'term-message', role: 'status', 'aria-live': 'polite' });
   const frequentArea = el('div', { class: 'term-list term-frequent', hidden: true });
   const searchArea = el('section', { class: 'term-search', hidden: true, 'aria-label': '用語でさがす' },
-    el('label', { class: 'label', for: 'lesson-term-search', text: '用語でさがす' }),
+    el('label', { class: 'label', for: 'lesson-term-search' }, lessonIcon('Search', 18), ' 授業を検索'),
     el('div', { class: 'term-input-row' }, searchInput, searchClear), searchStatus, frequentArea);
-  const todoMessage = el('p');
-  const todoButton = el('button', { type: 'button', class: 'btn', 'aria-pressed': 'false',
-    text: 'まだの授業だけ見る', onclick: () => {
-      if (!ready || navigating || signingOut) return;
-      onlyTodo = !onlyTodo;
-      renderLessons();
-    } });
-  const todoArea = el('div', { class: 'notice student-todo', hidden: true }, todoMessage, todoButton);
+  const allCount = el('span', { class: 'lesson-filter-count' });
+  const todoCount = el('span', { class: 'lesson-filter-count' });
+  function filterTodo(value) {
+    if (!ready || navigating || signingOut) return;
+    onlyTodo = value;
+    renderLessons();
+  }
+  const allButton = el('button', { type: 'button', class: 'lesson-filter', onclick: () => filterTodo(false) }, 'すべて', allCount);
+  const todoButton = el('button', { type: 'button', class: 'lesson-filter', onclick: () => filterTodo(true) }, '理解度が未選択', todoCount);
+  const todoArea = el('div', { class: 'list-tools', hidden: true },
+    el('div', { class: 'lesson-status-filters', role: 'group', 'aria-label': '今日までの理解度で絞り込む' }, allButton, todoButton),
+    display.node);
   const rikaUrl = rikaEntryUrl(CONFIG.rika?.url);
   const rikaText = el('div', { class: 'rika-entry-text' },
     el('h2', { text: '理科クエスト' }),
@@ -117,19 +137,41 @@ export function mount(root, ctx) {
     }
   }
 
+  const tabs = [['lessons', '授業一覧', 'BookOpen'], ['questions', '自分の疑問', 'Lightbulb'],
+    ['messages', '先生から', 'MessageCircle']].map(([key, label, icon]) => {
+    const button = el('button', { type: 'button', class: 'btn', onclick: () => showPage(key) }, lessonIcon(icon), label);
+    return { key, button };
+  });
+  function showPage(value) {
+    if (!ready || !current || navigating || signingOut || page === value) return;
+    page = value;
+    const home = page === 'lessons';
+    if (rikaEntry) rikaEntry.hidden = !home;
+    dateButton.parentNode.hidden = exportButton.hidden = listArea.hidden = !home;
+    clearTiles();
+    notebook.hide();
+    if (home) renderLessons();
+    else {
+      searchArea.hidden = todoArea.hidden = true;
+      void notebook.load(page, current.id, lessons, replyMarks);
+    }
+    syncControls();
+  }
   const bar = el('header', { class: 'topbar' },
     el('div', { class: 'topbar-title' },
-      el('span', { class: 'topbar-brand', text: '授業ログ' }),
+      brand(),
       sub),
-    el('nav', { class: 'topbar-menu', 'aria-label': 'メニュー' },
-      el('button', { type: 'button', class: 'btn', text: 'パスワードを変える', onclick: () => go('password') }),
-      el('button', { type: 'button', class: 'btn', text: 'ログアウト', onclick: logout })));
+    el('nav', { class: 'topbar-menu notebook-tabs', 'aria-label': 'メニュー' }, tabs.map(({ button }) => button)),
+    el('div', { class: 'student-account' },
+      el('button', { type: 'button', class: 'btn', onclick: () => go('password') }, lessonIcon('KeyRound', 16), 'パスワードを変える'),
+      el('button', { type: 'button', class: 'btn', onclick: logout }, lessonIcon('LogOut', 16), 'ログアウト')));
 
   root.replaceChildren(el('div', { class: 'student-page' }, el('div', { class: 'student-home-page' },
-    bar, el('main', { class: 'page-main' }, rikaEntry, filters, searchArea, todoArea, message, pendingArea, listArea))));
+    bar, el('main', { class: 'page-main' }, rikaEntry, filters, searchArea, todoArea, message, pendingArea, listArea, notebook.node))));
 
   // 再送を待たずに移り、移ったあとの応答では一覧を描き直さない。
-  ctx.setLeaveGuard(() => {
+  ctx.setLeaveGuard(async () => {
+    if (!await notebook.canLeave()) return false;
     if (signingOut) return false;
     leaving = true;
     return true;
@@ -141,12 +183,19 @@ export function mount(root, ctx) {
     exportButton.disabled = busy || !current;
     dateButton.disabled = busy || !ready;
     unitButton.disabled = busy || !ready;
-    todoButton.disabled = busy || !ready;
+    allButton.disabled = busy || !ready;
+    todoButton.disabled = busy || !ready || marks === null;
+    for (const button of display.node.querySelectorAll('button')) button.disabled = busy || !ready;
     searchInput.disabled = busy || !ready;
     for (const button of searchArea.querySelectorAll('button')) button.disabled = busy || !ready;
     dateButton.setAttribute('aria-pressed', String(order === 'date'));
     unitButton.setAttribute('aria-pressed', String(order === 'unit'));
     for (const button of bar.querySelectorAll('button')) button.disabled = busy;
+    for (const { key, button } of tabs) {
+      if (page === key) button.setAttribute('aria-current', 'page');
+      else button.removeAttribute('aria-current');
+      button.disabled = busy || !ready;
+    }
   }
 
   async function go(name, params = {}) {
@@ -176,7 +225,7 @@ export function mount(root, ctx) {
 
   function applySearch() {
     searchTimer = null;
-    if (!alive || leaving || !ready) return;
+    if (!alive || leaving || !ready || page !== 'lessons') return;
     query = cleanTerm(searchInput.value);
     renderLessons();
   }
@@ -216,13 +265,18 @@ export function mount(root, ctx) {
 
   function renderLessons() {
     clearTiles();
+    if (page !== 'lessons') return;
     const today = ctx.now();
-    const todo = todoLessons(lessons, marks, today);
-    if (todo.length === 0) onlyTodo = false;
-    todoArea.hidden = todo.length === 0;
-    todoMessage.replaceChildren(el('span', { text: '振り返りがまだの授業が ' }),
-      el('strong', { text: `${todo.length} つ` }), el('span', { text: 'あります。' }));
-    todoButton.textContent = onlyTodo ? '全部の授業を見る' : 'まだの授業だけ見る';
+    const unitNames = new Map(units.map((unit) => [unit.id, unit.name]));
+    const key = termKey(query);
+    const matches = new Set(matchLessons(lessons, myTerms, query));
+    const found = lessons.filter((lesson) => matches.has(lesson) || (key && termKey(unitNames.get(lesson.unitId)).includes(key)));
+    const todo = todoLessons(found, marks, today);
+    if (marks === null) onlyTodo = false;
+    todoArea.hidden = lessons.length === 0;
+    allCount.textContent = String(found.length);
+    todoCount.textContent = marks === null ? '—' : String(todo.length);
+    allButton.setAttribute('aria-pressed', String(!onlyTodo));
     todoButton.setAttribute('aria-pressed', String(onlyTodo));
     searchArea.hidden = lessons.length === 0;
     searchStatus.textContent = '';
@@ -232,19 +286,24 @@ export function mount(root, ctx) {
     }
     const classId = current.id;
     const pending = pendingLessons(ctx.drafts, studentId, classId, ctx.inkDrafts);
-    const visible = matchLessons(onlyTodo ? todo : lessons, myTerms, query);
+    const visible = onlyTodo ? todo : found;
     if (termKey(query)) searchStatus.textContent = visible.length
       ? `『${query}』の授業が ${visible.length} つ見つかりました。`
       : `『${query}』の授業は見つかりませんでした。`;
     const groups = order === 'date' ? groupByDate(visible, today) : groupByUnit(visible, units);
+    if (!visible.length && !key) searchStatus.textContent = '今日までの授業で、理解度が未選択のものはありません。';
+    if (display.ascending) {
+      if (order === 'date') groups.reverse();
+      for (const group of groups) group.lessons.reverse();
+    }
     listArea.replaceChildren(...groups.map((group) => el('section', { class: 'lesson-group' },
       el('h2', { text: group.label }),
-      el('div', { class: 'lesson-grid' }, group.lessons.map((lesson) => {
+      el('div', { class: `lesson-grid ${display.list ? 'compact-list' : ''}` }, group.lessons.map((lesson) => {
         const tile = lessonTile({
-          lesson,
+          lesson, unit: unitNames.get(lesson.unitId), readRecord: () => readRecord(lesson.id),
           myTerms: myTerms[lesson.id], query,
           mark: marks !== null ? tileMark(marks[lesson.id]) : undefined,
-          hasReply: Object.hasOwn(replyMarks, lesson.id),
+          hasReply: replyMarks && Object.hasOwn(replyMarks, lesson.id),
           pending: pending.has(lesson.id),
           loadThumbs: () => ctx.thumbs.load(lesson),
           onOpen: () => go('lesson', { classId, lessonId: lesson.id }),
@@ -278,6 +337,7 @@ export function mount(root, ctx) {
     resending = resending.then(async ({ sent, kept, dropped }) => {
       if (!alive || leaving) return;
       const id = loadId;
+      if (sent || dropped) records.clear();
       if (sent > 0) {
         try {
           const latest = await ctx.repo.getMarks(studentId, current.id);
@@ -308,6 +368,8 @@ export function mount(root, ctx) {
     const stale = () => !alive || leaving || id !== loadId;
     rikaUnitLine?.remove();
     rikaUnitLine = null;
+    if (page !== 'lessons') showPage('lessons');
+    records.clear();
     ready = false;
     todoArea.hidden = true;
     searchArea.hidden = true;
@@ -348,7 +410,7 @@ export function mount(root, ctx) {
       if (lessonResult.status === 'rejected') throw lessonResult.reason;
       lessons = lessonResult.value;
       marks = markResult.status === 'fulfilled' ? markResult.value : null;
-      replyMarks = replyMarkResult.status === 'fulfilled' ? replyMarkResult.value : {};
+      replyMarks = replyMarkResult.status === 'fulfilled' ? replyMarkResult.value : null;
       unitsReady = unitResult.status === 'fulfilled';
       units = unitsReady ? sortUnits(unitResult.value) : [];
       termsReady = termResult.status === 'fulfilled';
@@ -360,7 +422,7 @@ export function mount(root, ctx) {
       renderLessons();
       renderPending();
       startResend();
-      if (!ctx.offline?.down) void warmLessons({ repo: ctx.repo, classId: current.id, studentId,
+      if (!ctx.offline?.down) void warmLessons({ repo: { ...ctx.repo, getRecord: (_, id) => readRecord(id) }, classId: current.id, studentId,
         lessons, max: CONFIG.offline.warmLessons, isStopped: stale });
     } catch {
       if (stale()) return;
@@ -376,6 +438,7 @@ export function mount(root, ctx) {
   load();
   return () => {
     alive = false;
+    notebook.hide();
     loadId += 1;
     clearTimer(searchTimer);
     clearTiles();

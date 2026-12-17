@@ -128,3 +128,17 @@ export function dateLabel(value) {
   date.setFullYear(year, month - 1, day);
   return `${month}/${day}（${'日月火水木金土'[date.getDay()]}）`;
 }
+
+// 同時に作った各クラスの授業には同じ作成時刻が付く。同じ組で時刻が重なる場合は別の行にする。
+export function distributionRows(lessons) {
+  const batches = new Map();
+  for (const lesson of sortLessons(lessons)) {
+    const key = lesson.createdAt > 0 ? lesson.createdAt : lesson;
+    if (!batches.has(key)) batches.set(key, []);
+    batches.get(key).push(lesson);
+  }
+  return [...batches.values()].flatMap((batch) => {
+    const cells = new Map(batch.map((item) => [item.classId, item]));
+    return cells.size === batch.length ? [cells] : batch.map((item) => new Map([[item.classId, item]]));
+  });
+}

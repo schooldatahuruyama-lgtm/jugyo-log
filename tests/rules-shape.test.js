@@ -190,12 +190,13 @@ test('check は段階 0 の規則と同じ', () => {
   assert.deepEqual(rules.check, check);
 });
 
-test('analytics 以外の規則は追加前と文字単位で同じ', () => {
+test('analytics と解決メモ以外の規則は追加前と文字単位で同じ', () => {
   const text = readFileSync(at('docs/setup/rules.json'), 'utf8');
   const start = text.indexOf('    "analytics": {');
   const end = text.indexOf('\n    "removed": {', start) + 1;
   assert.ok(start >= 0 && end > start);
-  const before = (text.slice(0, start) + text.slice(end)).replace(/\r\n/g, '\n');
+  const before = (text.slice(0, start) + text.slice(end)).replace(/\r\n/g, '\n')
+    .replace(/^            "resolution": \{\n(?:              .*\n){4}            \},\n/m, '');
   assert.equal(createHash('sha256').update(before).digest('hex'),
     '2fa5f6770292a68962929dca279322acf5300417a70caf36410a3f9b9674c1cf');
 });
@@ -735,7 +736,12 @@ test('理科クエストの state・log は消した生徒の本人でも読め�
 test('records の中身は決まった項目だけ', () => {
   const sid = rules.records.$classId.$lessonId.$sid;
   const fields = Object.keys(sid).filter((k) => !k.startsWith('.')).sort();
-  assert.deepEqual(fields, ['$other', 'attachments', 'ink', 'inkCleared', 'inkPages', 'inkPagesCleared', 'learned', 'level', 'memo', 'question', 'updatedAt']);
+  assert.deepEqual(fields, ['$other', 'attachments', 'ink', 'inkCleared', 'inkPages', 'inkPagesCleared', 'learned', 'level', 'memo', 'question', 'resolution', 'updatedAt']);
+  assert.equal(sid.resolution['.validate'], "newData.hasChildren(['solved', 'memo'])");
+  assert.equal(sid.resolution.solved['.validate'], 'newData.isBoolean()');
+  assert.equal(sid.resolution.memo['.validate'], 'newData.isString() && newData.val().length <= 1200');
+  assert.equal(sid.resolution.$other['.validate'], false);
+  assert.deepEqual(rulesIn(sid.resolution).filter(([, k]) => ['.read', '.write'].includes(k)), []);
   assert.equal(sid.$other['.validate'], false);
 });
 

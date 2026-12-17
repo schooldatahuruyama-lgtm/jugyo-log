@@ -119,3 +119,12 @@ export function defaultLesson(lessons, todayMs) {
 export function levelLabel(level) {
   return LEVELS.find((item) => item.value === level)?.label ?? 'まだ入力なし';
 }
+
+// 一覧の絞り込みは記録そのものを数える。理解度が空の疑問、手書きだけの疑問も含める。
+export function matchesReview(record, key) {
+  if (!record) return false;
+  if (key === 'question') return !!(record.question?.trim() || record.ink?.question);
+  if (key === 'low') return record.level === 1 || record.level === 2;
+  if (key === 'level') return LEVELS.some((level) => level.value === record.level);
+  return key === 'saved';
+}

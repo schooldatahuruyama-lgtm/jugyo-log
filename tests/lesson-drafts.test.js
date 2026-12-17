@@ -137,6 +137,8 @@ test('先生の画面で下書きを作り、編集して確認を取り消し�
   await click('授業を作る');
   document.getElementById('lesson-title').value = '即時';
   await click('今すぐ配信');
+  assert.match(dialog().textContent, /1組.*即時/);
+  await click('配信する', dialog());
   assert.equal((await repo.listLessons('c1')).length, 2);
   assert.deepEqual(await repo.forDrafts().listLessons('c1'), []);
 });
@@ -225,6 +227,8 @@ test('最後の下書きの削除・絞り込みと異なる授業の作成・�
   document.getElementById('lesson-title').value = '抵抗';
   buttons(root, '今すぐ配信')[0].click();
   await settle();
+  buttons(all(document.body, (n) => n.tagName === 'dialog')[0], '配信する')[0].click();
+  await settle();
   assert.equal(publishedButton.getAttribute('aria-pressed'), 'true');
   assert.deepEqual(counts(), ['3', '0', '3']);
   assert.match(root.textContent, /抵抗/);
@@ -250,5 +254,22 @@ test('下書きの読み込み失敗時には件数を出さず、配信済み�
   assert.equal(warning.hidden, true);
   assert.equal(group.hidden, false);
   assert.deepEqual(counts(), ['3', '1', '2']);
+  assert.deepEqual(statuses(), ['下書き', '配信済み', '配信済み']);
+});
+
+test('授業名で絞り込んでから配信状況へ移ると、全クラスの下書きと配信済みを表示する', async (t) => {
+  const { root, statuses, reads } = await setupList(t);
+  const search = all(root, (node) => node.getAttribute?.('type') === 'search')[0];
+  const before = reads.length;
+  search.value = '電圧'; search.fire('input');
+  assert.deepEqual(statuses(), ['配信済み']);
+  assert.equal(reads.length, before);
+  buttons(root, '配信状況')[0].click(); await settle();
+  const choices = byClass(root, 'matrix-choice');
+  assert.equal(choices.length, 3);
+  assert.equal(choices.filter((node) => node.getAttribute('aria-label').includes('配信する')).length, 1);
+  assert.equal(reads.includes('lessons/TeacherDraftsc2'), true);
+  assert.equal(reads.includes('records/c1/d1'), false);
+  buttons(root, '授業一覧')[0].click(); await settle();
   assert.deepEqual(statuses(), ['下書き', '配信済み', '配信済み']);
 });

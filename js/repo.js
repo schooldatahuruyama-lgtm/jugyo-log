@@ -4,7 +4,7 @@
 // 読んだデータは形を確かめてから返す（欠けや型の違いがあっても落ちない）。
 import { formatStudentId, isStudentId } from './ids.js';
 import { checkLesson, checkUnitName, sortLessons, sortUnits } from './lesson-logic.js';
-import { normalizeRecord, tileMark, attachmentList } from './record-logic.js';
+import { normalizeRecord, tileMark, attachmentList, readResolution } from './record-logic.js';
 import { cleanReply, checkReply, toReply } from './reply-logic.js';
 import { CONFIG } from './config.js';
 import { inkPlaceKind, inkPagePlace, splitInkPlace } from './ink-logic.js';
@@ -78,6 +78,18 @@ function toInk(value) {
 function toInkCleared(value) {
   return Object.fromEntries((isObj(value) ? Object.entries(value) : [])
     .filter(([field, time]) => inkPlaceKind(field) !== null && isNum(time)));
+}
+
+function toRecord(value) {
+  const resolution = readResolution(value.resolution);
+  return {
+    ...normalizeRecord(value, { max: CONFIG.recordTextMax }),
+    ...(resolution ? { resolution } : {}),
+    updatedAt: isNum(value.updatedAt) ? value.updatedAt : 0,
+    attachments: attachmentList(value.attachments),
+    ink: { ...toInk(value.ink), ...toInk(flatInkPages(value.inkPages)) },
+    inkCleared: { ...toInkCleared(value.inkCleared), ...toInkCleared(flatInkPages(value.inkPagesCleared)) },
+  };
 }
 
 function termSlot(slot) {
@@ -384,13 +396,22 @@ export function createRepo(net, { draft = false } = {}) {
     async getRecord(classId, lessonId, studentId) {
       const value = await net.get(`records/${key(classId)}/${key(lessonId)}/${key(studentId)}`);
       if (value === null || value === undefined) return null;
-      return { ...normalizeRecord(value, { max: CONFIG.recordTextMax }), updatedAt: isNum(value.updatedAt) ? value.updatedAt : 0,
-        attachments: attachmentList(value.attachments), ink: { ...toInk(value.ink), ...toInk(flatInkPages(value.inkPages)) },
-        inkCleared: { ...toInkCleared(value.inkCleared), ...toInkCleared(flatInkPages(value.inkPagesCleared)) } };
+      return toRecord(value);
     },
 
     async listRecordIds(classId, lessonId) {
       return entriesOf(await net.get(`records/${key(classId)}/${key(lessonId)}`, { shallow: true })).map(([id]) => id);
+    },
+
+    async saveResolution(classId, lessonId, studentId, value) {
+      const resolution = readResolution(value);
+      if (!resolution) throw new TypeError('解決のメモを確認してください。');
+      await net.set(`records/${key(classId)}/${key(lessonId)}/${key(studentId)}/resolution`, resolution);
+    },
+
+    async getQuestionThumb(classId, lessonId, studentId) {
+      const thumb = await net.get(`inkThumbs/${key(classId)}/${key(lessonId)}/question/${key(studentId)}`);
+      return typeof thumb === 'string' && thumb.startsWith('data:image/') ? thumb : null;
     },
 
     // 先生が読む、授業 1 回分の全員の記録。書きかけも含め、1 回で読む
@@ -398,9 +419,7 @@ export function createRepo(net, { draft = false } = {}) {
       const value = await net.get(`records/${key(classId)}/${key(lessonId)}`);
       return Object.fromEntries((isObj(value) ? Object.entries(value) : [])
         .filter(([, v]) => isObj(v))
-        .map(([id, v]) => [id, { ...normalizeRecord(v, { max: CONFIG.recordTextMax }), updatedAt: isNum(v.updatedAt) ? v.updatedAt : 0,
-          attachments: attachmentList(v.attachments), ink: { ...toInk(v.ink), ...toInk(flatInkPages(v.inkPages)) },
-          inkCleared: { ...toInkCleared(v.inkCleared), ...toInkCleared(flatInkPages(v.inkPagesCleared)) } }]));
+        .map(([id, v]) => [id, toRecord(v)]));
     },
 
     // 添付は残し、文字・理解度・一覧の印を 1 回のルート update で一緒に変える
