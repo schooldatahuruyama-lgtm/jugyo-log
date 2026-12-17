@@ -9,6 +9,7 @@ import { cleanLinkUrl, checkLink, linkList, linkLabel, nextLinkOrder, embedUrl }
 import { compressImage, dataUrlToBase64 } from '../image.js';
 import { openPdf, pdfThumb } from '../pdf.js';
 import { addMaterialFlow, removeMaterialFlow } from '../material-flow.js';
+import { lessonStatus } from './parts/lesson-status.js';
 import { teacherNav } from './parts/teacher-nav.js';
 import { openViewer } from './parts/viewer.js';
 import { openVideo } from './parts/video-player.js';
@@ -106,8 +107,11 @@ export function mount(root, ctx) {
   const heading = el('h1', { class: 'lesson-edit-heading', text: '授業の編集' });
   const publish = el('button', { type: 'button', class: 'btn btn-primary', text: '配信する', onclick: publishDraft });
   const content = el('div', { hidden: true }, heading,
-    draft && el('div', { class: 'page-actions' },
-      statusChip('info', '下書き'), el('span', { text: 'まだ生徒には見えていません。' }), publish),
+    el('div', { class: 'lesson-visibility' }, lessonStatus(draft),
+      el('span', { text: draft ? '先生だけが見られます。' : 'このクラスの生徒に公開中です。' }),
+      draft ? publish : el('button', {
+        type: 'button', class: 'btn', text: '生徒の記録を見る', onclick: () => ctx.navigate('t-review', { classId, lessonId }),
+      })),
     el('div', { class: 'lesson-edit-top' }, infoForm, termsSection),
     el('section', { class: 'lesson-materials', 'aria-label': '授業の資料' },
       el('h2', { text: '授業の資料' }),
@@ -115,11 +119,9 @@ export function mount(root, ctx) {
       formArea, materialMessage, listArea), linksSection);
   const pageMessage = el('div', { class: 'page-message', role: 'status', 'aria-live': 'polite' });
   root.replaceChildren(teacherNav({ ...ctx, okToLeave }, 'lessons'),
-    el('main', { class: 'page-main' },
+    el('main', { class: 'page-main teacher-lessons' },
       el('div', { class: 'page-actions' }, el('button', {
         type: 'button', class: 'btn', text: '‹ 授業の一覧へ', onclick: () => ctx.navigate('t-lessons'),
-      }), !draft && el('button', {
-        type: 'button', class: 'btn', text: '生徒の記録を見る', onclick: () => ctx.navigate('t-review', { classId, lessonId }),
       })), pageMessage, content));
 
   async function okToLeave() {
@@ -207,7 +209,7 @@ export function mount(root, ctx) {
       }
       unit.value = lesson.unitId;
       baseline = snapshot();
-      heading.textContent = `${cls.name}・${draft ? '下書きの編集' : '授業の編集'}`;
+      heading.textContent = `${cls.name}・授業の編集`;
       ready = true;
       content.hidden = false;
       pageMessage.replaceChildren();
