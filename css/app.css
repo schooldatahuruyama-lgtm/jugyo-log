@@ -246,20 +246,118 @@
 .unit-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-1) var(--s-2); padding: var(--s-2); background: var(--c-card); border: 1px solid var(--c-line); border-radius: var(--r-1); }
 .unit-name { flex: 1; min-width: 180px; font-size: 20px; font-weight: 700; overflow-wrap: anywhere; }
 .unit-actions { display: flex; flex-wrap: wrap; gap: var(--s-1); }
-.lesson-row { display: flex; align-items: stretch; flex-wrap: wrap; gap: var(--s-1); }
-.lesson-open {
-  flex: 1 1 320px; min-width: 0; min-height: 64px;
-  display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-1) var(--s-2);
-  padding: var(--s-2); border: 2px solid var(--c-border); border-radius: var(--r-1);
-  background: var(--c-card); color: var(--c-navy); font: inherit; text-align: left; cursor: pointer; touch-action: manipulation;
+
+/* 先生の授業一覧。状態はすべての行の先頭に置き、編集画面にも同じ印を出す。 */
+.lesson-toolbar {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--s-2) var(--s-4); align-items: center; margin-bottom: var(--s-3);
 }
-.lesson-open:hover { background: var(--c-bg); }
-.lesson-open:disabled { opacity: 0.55; cursor: not-allowed; }
-.lesson-date, .lesson-count { flex: none; }
-.lesson-summary { display: flex; flex-direction: column; flex: 1; min-width: 160px; overflow-wrap: anywhere; }
+.lesson-toolbar h1, .lesson-toolbar .field, .lesson-toolbar .label { margin: 0; }
+.lesson-toolbar .lesson-filters { display: grid; grid-template-columns: minmax(0, 206px) minmax(0, 270px); }
+.lesson-toolbar .field { min-width: 0; display: flex; align-items: center; gap: var(--s-1); }
+.lesson-toolbar .label { flex: none; font-size: 16px; }
+.lesson-toolbar select { min-width: 0; font-size: 16px; }
+.lesson-create::before { content: ''; width: 16px; height: 16px; background:
+  linear-gradient(currentColor, currentColor) center / 100% 2px no-repeat,
+  linear-gradient(currentColor, currentColor) center / 2px 100% no-repeat; }
+.lesson-draft-warning, .lesson-visibility {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-2); margin-bottom: var(--s-2);
+}
+.lesson-visibility .btn, .lesson-draft-warning .btn { margin-left: auto; }
+.lesson-status-filters {
+  display: flex; border-bottom: 1px solid var(--soft-line); margin-bottom: var(--s-2);
+}
+.lesson-filter {
+  display: flex; align-items: center; justify-content: center; gap: var(--s-1);
+  padding: var(--s-1) var(--s-3); min-height: 48px; margin-bottom: -1px;
+  background: transparent; border: 0; border-bottom: 3px solid transparent;
+  font: inherit; font-weight: 700; color: #515e81; cursor: pointer; touch-action: manipulation;
+}
+.lesson-filter:hover { background: #eaf0ff; }
+.lesson-filter[aria-pressed='true'] { color: #234bc9; border-bottom-color: var(--c-main); }
+.lesson-filter-count {
+  min-width: 26px; padding: 1px 7px; border-radius: 1em;
+  background: #e6ebf6; font-size: 14px; font-variant-numeric: tabular-nums;
+}
+.lesson-filter[aria-pressed='true'] .lesson-filter-count { background: var(--c-main); color: white; }
+.lesson-filter:disabled { cursor: not-allowed; opacity: .55; }
+.lesson-row {
+  display: flex; align-items: stretch; min-width: 0;
+  background: var(--c-card); border: 1px solid var(--c-line); border-radius: var(--r-1);
+  border-inline-start: 5px solid #309475;
+}
+.lesson-row.is-draft { border-inline-start-color: #e69825; }
+.lesson-open {
+  flex: 1; min-width: 0; min-height: 64px; display: grid;
+  grid-template-columns: 108px 100px minmax(0, 1fr); align-items: center; gap: var(--s-2);
+  padding: var(--s-2); border: 0; border-radius: 8px; background: transparent;
+  color: var(--c-navy); font: inherit; text-align: left; cursor: pointer; touch-action: manipulation;
+}
+.lesson-open:hover { background: var(--teacher-bg); }
+.lesson-open:disabled { opacity: .55; cursor: not-allowed; }
+.lesson-status {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap;
+  padding: 5px 10px; border-radius: 8px; font-size: 16px; line-height: 1.4; font-weight: 700;
+}
+.lesson-status.is-draft { color: #874705; background: #fff0cf; }
+.lesson-status.is-published { color: #086246; background: #daf5e9; }
+.lesson-status svg {
+  flex: none; width: 18px; height: 18px; stroke: currentColor; stroke-width: 2.2;
+  stroke-linejoin: round; stroke-linecap: round; fill: none;
+}
+.lesson-open .lesson-date { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.lesson-summary { display: grid; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
 .lesson-title { font-size: 20px; font-weight: 700; }
-.lesson-review { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-1); }
-.lesson-record-count { white-space: nowrap; font-size: 16px; }
+.lesson-open .lesson-title::after {
+  content: ''; display: inline-block; width: 8px; height: 8px; margin: 0 4px 3px 10px;
+  border: solid var(--c-main); border-width: 2px 2px 0 0; transform: rotate(45deg);
+}
+.lesson-open:hover .lesson-title { text-decoration: underline; text-underline-offset: 3px; }
+.lesson-details { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s-2); color: #515e81; font-size: 15px; }
+.lesson-count { white-space: nowrap; }
+.lesson-actions, .lesson-review { display: flex; align-items: center; gap: var(--s-2); }
+.lesson-actions { padding: var(--s-1) var(--s-2) var(--s-1) 0; }
+.lesson-actions .btn { font-size: 16px; white-space: nowrap; }
+.lesson-actions .btn-danger-text { padding: 0 var(--s-1); }
+.lesson-record-count, .lesson-private { color: #515e81; font-size: 16px; white-space: nowrap; }
+.lesson-private { padding-right: var(--s-1); }
+@media (max-width: 899px) {
+  .lesson-toolbar { column-gap: var(--s-2); }
+  .lesson-open { grid-template-columns: 106px minmax(0, 1fr); gap: 4px var(--s-2); }
+  .lesson-open .lesson-date { grid-column: 1; text-align: center; font-size: 15px; }
+  .lesson-summary { grid-column: 2; grid-row: 1 / 3; }
+  .lesson-actions, .lesson-review { gap: var(--s-1); }
+  .lesson-review .btn { padding: 0 10px; }
+}
+@media (max-width: 759px) {
+  /* 縦の短い画面でも配信状況が見えるよう、先生のメニューを一列に収める。 */
+  .topbar-teacher:has(+ .teacher-lessons) .teacher-menu {
+    order: 1; flex: 1 0 100%; display: grid; grid-template-columns: 1.25fr repeat(4, 1fr); gap: 6px;
+  }
+  .topbar-teacher:has(+ .teacher-lessons) .teacher-menu .btn { padding: 0 2px; font-size: 16px; }
+  .lesson-toolbar { grid-template-columns: 1fr auto; margin-bottom: var(--s-2); }
+  .lesson-toolbar .lesson-filters { grid-column: 1 / -1; grid-row: 2; grid-template-columns: minmax(0, 36%) minmax(0, 1fr); }
+  .lesson-toolbar .field { display: block; }
+  .lesson-toolbar .label { margin-bottom: 4px; }
+  .lesson-row { flex-direction: column; }
+  .lesson-actions { justify-content: space-between; padding: 4px 12px; border-top: 1px solid var(--c-line); }
+  .lesson-review { flex-wrap: wrap; }
+  .lesson-status-filters { margin-bottom: 12px; }
+  .lesson-filter { flex: 1 1 auto; padding: var(--s-1) 2px; gap: 5px; font-size: 16px; }
+  .lesson-visibility { gap: var(--s-1); font-size: 16px; }
+}
+@media (max-width: 540px) {
+  .lesson-toolbar .lesson-filters { gap: var(--s-1); grid-template-columns: minmax(0, 44%) minmax(0, 1fr); }
+  .lesson-toolbar select { padding-inline: var(--s-1); }
+  .lesson-open { grid-template-columns: auto 1fr; gap: var(--s-1) 12px; padding: 12px; }
+  .lesson-open .lesson-date { grid-column: 2; text-align: left; }
+  .lesson-summary { grid-column: 1 / -1; grid-row: 2; }
+  .lesson-open .lesson-title { font-size: 18px; }
+  .lesson-status { min-width: 100px; font-size: 15px; padding: 4px var(--s-1); }
+  .lesson-details, .lesson-record-count, .lesson-private { font-size: 14px; }
+  .lesson-filter-count { min-width: 22px; padding: 1px 5px; }
+  .lesson-visibility .btn { width: 100%; }
+}
 .lesson-targets { min-width: 0; margin: 0 0 var(--s-2); padding: var(--s-1); border: 1px solid var(--c-border); border-radius: var(--r-1); }
 .inline-form input[type='date'] { display: block; -webkit-appearance: none; appearance: none; width: 100%; min-width: 0; max-width: 100%; min-height: 48px; box-sizing: border-box; padding: 8px 12px; border: 2px solid var(--c-border); border-radius: var(--r-1); background: var(--c-card); color: var(--c-navy); font: inherit; text-align: left; }
 .inline-form input[type='date']::-webkit-date-and-time-value { text-align: left; }
