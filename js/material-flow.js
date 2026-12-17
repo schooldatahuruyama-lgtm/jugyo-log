@@ -11,7 +11,7 @@ export async function addMaterialFlow({ repo, files, key, materialId, kind, type
 export async function removeMaterialFlow({ repo, files, classId, lessonId, material, now }) {
   await repo.removeMaterial(classId, lessonId, material.id, now);
   try {
-    const lessons = await repo.listAllLessons();
+    const lessons = await repo.listAllLessons({ includeDrafts: true });
     if (fileRefs(lessons, material.fileId).length > 0) return { trashed: false };
     await files.trash(material.fileId);
     return { trashed: true };

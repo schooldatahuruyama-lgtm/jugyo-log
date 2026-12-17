@@ -54,6 +54,10 @@ export function createFiles({ gas, cache, atob = globalThis.atob, btoa = globalT
       }
       return result;
     },
+    // 未配信の資料は毎回先生の権限で読み、端末の共通の取り置きに残さない。
+    async loadDraftFile(classId, lessonId, material) {
+      return toBlob(await gas.call('getFile', { classId, lessonId, materialId: material.id }));
+    },
     async loadFile(classId, lessonId, material) {
       const current = generation;
       const cached = await cache.get(material.fileId);

@@ -25,6 +25,8 @@ export function mount(root, ctx) {
   let classes = [];
   let units = [];
   let lessons = [];
+  const drafts = ctx.repo.forDrafts();
+  let draftsReady = false;
   let editor = null;
   let countState = null;
   let countObserver = null;
@@ -120,7 +122,10 @@ export function mount(root, ctx) {
     const baseline = snapshot();
     const error = el('div', { class: 'error', role: 'alert', hidden: true });
     const showError = (text) => { error.textContent = text; error.hidden = false; };
-    const save = el('button', { type: 'submit', class: 'btn btn-primary', text: '作る' });
+    // 授業名の入力中に Enter を押しても、配信しない。
+    const save = el('button', { type: 'submit', class: 'btn', text: '下書きに保存' });
+    const publish = el('button', { type: 'button', class: 'btn btn-primary', text: '今すぐ配信',
+      onclick: () => create(false) });
     const cancel = el('button', {
       type: 'button', class: 'btn', text: 'やめる',
       onclick: async () => { if (await okToLeave() && alive) closeForm(); },
@@ -135,11 +140,14 @@ export function mount(root, ctx) {
       el('fieldset', { class: 'lesson-targets' }, el('legend', { class: 'label', text: '対象のクラス' }),
         el('div', { class: 'check-list' }, targets.map(({ cls, input }) =>
           el('label', { class: 'check-row' }, input, el('span', { text: cls.name }))))),
-      error, el('div', { class: 'dialog-actions' }, cancel, save));
+      el('p', { class: 'small muted', text: '下書きは先生だけが見られます。あとでクラスごとに配信できます。' }),
+      error, el('div', { class: 'dialog-actions' }, cancel, save, publish));
     editor = { dirty: () => snapshot() !== baseline };
-    form.addEventListener('submit', async (ev) => {
-      ev.preventDefault();
-      if (busy || loading) return;
+    form.addEventListener('submit', (ev) => { ev.preventDefault(); void create(true); });
+
+    async function create(draft) {
+      if (busy || loading || !alive) return;
+      if (draft && !draftsReady) { showError('下書きを読みこめません。授業の一覧を開き直してください。'); return; }
       error.hidden = true;
       const values = { date: date.value, title: title.value.trim(), unitId: unit.value };
       const code = checkLesson(values, { titleMax: CONFIG.lessonTitleMax });
@@ -150,12 +158,17 @@ export function mount(root, ctx) {
       syncControls();
       progress.replaceChildren(statusChip('info', '保存しています…'));
       try {
-        await ctx.repo.createLessons(selected.map((t) => ({
+        const repo = draft ? drafts : ctx.repo;
+        await repo.createLessons(selected.map((t) => ({
           classId: t.cls.id, lessonId: t.lessonId, ...values,
         })), ctx.now());
         if (!alive) return;
         closeForm();
-        toast('授業を作りました。');
+        if (!selected.some((t) => t.cls.id === classId)) {
+          classId = selected[0].cls.id;
+          classSelect.value = classId;
+        }
+        toast(draft ? '下書きに保存しました。生徒には配信していません。' : '授業を配信しました。');
         await load();
       } catch {
         if (alive) showError('つながりません。もう一度ためしてください。');
@@ -163,7 +176,7 @@ export function mount(root, ctx) {
         busy = false;
         if (alive) { progress.replaceChildren(); syncControls(); }
       }
-    });
+    }
     formArea.replaceChildren(form);
     title.focus();
   }
@@ -171,24 +184,26 @@ export function mount(root, ctx) {
   async function removeLesson(lesson) {
     if (busy || loading) return;
     const cid = classId;
+    const draft = lesson.draft;
+    const repo = draft ? drafts : ctx.repo;
     busy = true;
     syncControls();
     message.replaceChildren();
-    progress.replaceChildren(statusChip('info', '生徒の記録を確かめています…'));
+    if (!draft) progress.replaceChildren(statusChip('info', '生徒の記録を確かめています…'));
     try {
-      const count = await ctx.repo.countRecords(cid, lesson.id);
+      const count = draft ? 0 : await repo.countRecords(cid, lesson.id);
       if (!alive) return;
       if (count > 0) {
         message.replaceChildren(el('p', { class: 'notice', text: '生徒の記録がある授業は消せません。' }));
         return;
       }
       const ok = await confirmDialog({
-        title: `「${lesson.title}」を消しますか？`,
+        title: `${draft ? '下書き' : ''}「${lesson.title}」を消しますか？`,
         body: 'この授業と、置いてある資料の一覧を消します。', okLabel: '消す', danger: true,
       });
       if (!ok || !alive) return;
       progress.replaceChildren(statusChip('info', '消しています…'));
-      const result = await deleteLessonFlow({ repo: ctx.repo, files: ctx.files, classId: cid, lesson });
+      const result = await deleteLessonFlow({ repo, draft, files: ctx.files, classId: cid, lesson });
       if (!alive) return;
       if (!result.deleted && result.reason === 'has-records') {
         message.replaceChildren(el('p', { class: 'notice', text: '生徒の記録がある授業は消せません。' }));
@@ -197,7 +212,7 @@ export function mount(root, ctx) {
       if (result.leftover > 0) {
         message.replaceChildren(el('p', { class: 'notice', text: '授業を消しました。一部のファイルを片付けられませんでした（Drive に残っています）。' }));
       } else {
-        toast('授業を消しました。');
+        toast(draft ? '下書きを消しました。' : '授業を消しました。');
       }
       await load();
     } catch {
@@ -281,24 +296,28 @@ export function mount(root, ctx) {
       const materials = materialList(lesson.materials);
       const boards = materials.filter((m) => m.kind === 'board').length;
       const handouts = materials.filter((m) => m.kind === 'handout').length;
-      let entry = state.entries.get(lesson.id);
-      if (!entry) {
-        entry = { lessonId: lesson.id, value: '…', requested: false, node: null };
-        state.entries.set(lesson.id, entry);
+      let entry = null;
+      if (!lesson.draft) {
+        entry = state.entries.get(lesson.id);
+        if (!entry) {
+          entry = { lessonId: lesson.id, value: '…', requested: false, node: null };
+          state.entries.set(lesson.id, entry);
+        }
+        entry.node = el('span', { class: 'lesson-record-count' });
+        updateRecordCount(state, entry);
       }
-      entry.node = el('span', { class: 'lesson-record-count' });
-      updateRecordCount(state, entry);
       const row = el('li', { class: 'lesson-row' },
         el('button', {
           type: 'button', class: 'lesson-open',
-          'aria-label': `${dateLabel(lesson.date)} ${lesson.title} を開く`,
-          onclick: () => ctx.navigate('t-lesson', { classId, lessonId: lesson.id }),
+          'aria-label': `${lesson.draft ? '下書き ' : ''}${dateLabel(lesson.date)} ${lesson.title} を開く`,
+          onclick: () => ctx.navigate('t-lesson', { classId, lessonId: lesson.id, draft: lesson.draft }),
         },
         el('span', { class: 'lesson-date', text: dateLabel(lesson.date) }),
         el('span', { class: 'lesson-summary' },
           el('span', { class: 'lesson-title', text: lesson.title || '（授業名なし）' }),
           el('span', { class: 'small', text: unitNames.get(lesson.unitId) || '（単元なし）' })),
         el('span', { class: 'lesson-count', text: `板書 ${boards}・資料 ${handouts}` })),
+        lesson.draft ? el('div', { class: 'lesson-review' }, statusChip('info', '下書き')) :
         el('div', { class: 'lesson-review' }, entry.node,
           el('button', { type: 'button', class: 'btn', text: '記録を見る ›',
             onclick: () => ctx.navigate('t-review', { classId: state.classId, lessonId: lesson.id }) })),
@@ -306,7 +325,7 @@ export function mount(root, ctx) {
           type: 'button', class: 'btn btn-danger-text', text: '消す',
           'aria-label': `「${lesson.title}」を消す`, onclick: () => removeLesson(lesson),
         }));
-      visibleRows.set(row, entry);
+      if (entry) visibleRows.set(row, entry);
       return row;
     })));
     if (typeof window.IntersectionObserver === 'function') {
@@ -344,10 +363,15 @@ export function mount(root, ctx) {
       }
       prepareCounts();
       if (classId) {
-        const [loadedUnits, loadedLessons] = await Promise.all([ctx.repo.listUnits(year), ctx.repo.listLessons(classId)]);
+        const [loadedUnits, loadedLessons, loadedDrafts] = await Promise.all([
+          ctx.repo.listUnits(year), ctx.repo.listLessons(classId), drafts.listLessons(classId).catch(() => null),
+        ]);
         if (!alive) return;
         units = sortUnits(loadedUnits);
-        lessons = sortLessons(loadedLessons);
+        draftsReady = loadedDrafts !== null;
+        if (!draftsReady) message.replaceChildren(el('p', { class: 'notice',
+          text: '下書きを読みこめませんでした。配信済みの授業だけを表示しています。' }));
+        lessons = [...(loadedDrafts || []).map((lesson) => ({ ...lesson, draft: true })), ...sortLessons(loadedLessons)];
       } else {
         units = [];
         lessons = [];

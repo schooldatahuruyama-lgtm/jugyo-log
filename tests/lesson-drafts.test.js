@@ -1,0 +1,147 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createMemoryNet } from '../js/dev/memory-net.js';
+import { createRepo, draftClassId } from '../js/repo.js';
+import { deleteLessonFlow } from '../js/lesson-flow.js';
+import { removeMaterialFlow } from '../js/material-flow.js';
+import { mount as list } from '../js/views/teacher-lessons.js';
+import { mount as edit } from '../js/views/teacher-lesson.js';
+import { closeAllDialogs } from '../js/ui.js';
+import { installDom, all, buttons, byClass, settle } from './helpers/picture-dom.js';
+
+const one = { classId: 'c1', lessonId: 'l1', date: '2026-12-17', title: '電流', unitId: 'u1' };
+const two = { ...one, classId: 'c2', lessonId: 'l2' };
+const material = { type: 'image', kind: 'board', name: '回路', fileId: 'photo', bytes: 10 };
+const link = { title: '資料', url: 'https://example.org/', order: 0 };
+
+test('下書きの編集は生徒から読めず、配信したクラスだけに資料・用語・リンクが一度に移る', async () => {
+  const changes = [];
+  const net = createMemoryNet({ onChange: (db) => changes.push(db) });
+  const repo = createRepo(net);
+  const drafts = repo.forDrafts();
+  await drafts.createLessons([one, two], 1);
+  assert.equal(changes.length, 1);
+  await drafts.updateLesson('c1', 'l1', { ...one, title: '電圧' }, 2);
+  await drafts.addLessonTerm('c1', 'l1', 't1', 'ボルト', 3);
+  await drafts.addLessonLink('c1', 'l1', 'v1', link, 4);
+  await drafts.addMaterial([one, two].map((item) => ({ ...item, order: 0 })), 'm1', material, 'preview', 5);
+  await drafts.setMaterialOrders('c1', 'l1', { m1: 1 }, 6);
+  assert.equal(await net.get('lessons/c1'), null);
+  assert.equal(await net.get('thumbs/c1'), null);
+  assert.deepEqual(await repo.listLessons('c1'), []);
+  assert.equal(await repo.getLesson('c1', 'l1'), null);
+  const before = changes.length;
+  await drafts.publishDraft('c1', 'l1', 7);
+  assert.equal(changes.length, before + 1);
+  assert.deepEqual(await net.get('lessons/c1/l1'), {
+    title: '電圧', date: one.date, unitId: 'u1', createdAt: 1, updatedAt: 7,
+    terms: { t1: 'ボルト' }, links: { v1: link }, materials: { m1: { ...material, order: 1 } },
+  });
+  assert.deepEqual(await repo.getThumbs('c1', 'l1'), { m1: 'preview' });
+  assert.equal(await drafts.getLesson('c1', 'l1'), null);
+  assert.deepEqual(await drafts.getThumbs('c1', 'l1'), {});
+  assert.equal((await drafts.getLesson('c2', 'l2')).title, two.title);
+  assert.deepEqual(await repo.listLessons('c2'), []);
+  await assert.rejects(drafts.publishDraft('c1', 'l1', 8));
+  assert.equal(changes.length, before + 1);
+});
+
+test('配信できなければ下書きと小さい画像を残す。既存の授業を上書きしない', async () => {
+  let fail = false;
+  const net = createMemoryNet({ onChange() { if (fail) throw new Error('保存失敗'); } });
+  const repo = createRepo(net);
+  const drafts = repo.forDrafts();
+  await drafts.createLessons([one], 1);
+  await drafts.addMaterial([{ ...one, order: 0 }], 'm1', material, 'preview', 2);
+  const before = net.dump();
+  fail = true;
+  await assert.rejects(drafts.publishDraft('c1', 'l1', 3), /保存失敗/);
+  assert.deepEqual(net.dump(), before);
+  fail = false;
+  await repo.createLessons([{ ...one, title: '既存' }], 4);
+  await assert.rejects(drafts.publishDraft('c1', 'l1', 5));
+  assert.equal((await repo.getLesson('c1', 'l1')).title, '既存');
+});
+
+test('共有した資料は配信済みから外しても下書きで使える。最後の下書きを消したら片付ける', async () => {
+  const net = createMemoryNet();
+  const repo = createRepo(net);
+  const drafts = repo.forDrafts();
+  const trashed = [];
+  const files = { trash: async (id) => trashed.push(id) };
+  await drafts.createLessons([one, two], 1);
+  await drafts.addMaterial([one, two].map((item) => ({ ...item, order: 0 })), 'm1', material, 'preview', 2);
+  await drafts.publishDraft('c1', 'l1', 3);
+  await removeMaterialFlow({ repo, files, ...one, material: { ...material, id: 'm1' }, now: 4 });
+  assert.deepEqual(trashed, []);
+  await deleteLessonFlow({ repo: drafts, files, classId: 'c2', lesson: await drafts.getLesson('c2', 'l2'), draft: true });
+  assert.deepEqual(trashed, ['photo']);
+  assert.equal(await net.get('thumbs/TeacherDraftsc2'), null);
+  assert.equal(await net.get('lessons/TeacherDraftsc2'), null);
+  assert.equal((await repo.getLesson('c1', 'l1')).title, one.title);
+});
+
+test('先生の画面で下書きを作り、編集して確認を取り消し、配信する。即時配信も使える', async (t) => {
+  const dom = installDom();
+  const root = document.createElement('div');
+  document.body.append(root);
+  const repo = createRepo(createMemoryNet());
+  const now = () => Date.UTC(2026, 11, 17);
+  await repo.createClass('c1', { year: 2026, name: '1組' }, now());
+  let next;
+  const ctx = { repo, now, random: Math.random, navigate(name, params) { next = { name, params }; } };
+  let destroy = list(root, ctx);
+  t.after(() => { destroy(); closeAllDialogs(); dom.restore(); });
+  const click = async (label, area = root) => { buttons(area, label)[0].click(); await settle(); };
+  const dialog = () => all(document.body, (n) => n.tagName === 'dialog')[0];
+  await settle();
+  await click('授業を作る');
+  const title = document.getElementById('lesson-title');
+  title.value = one.title;
+  title.closest('form').fire('submit');
+  await settle();
+  assert.deepEqual(await repo.listLessons('c1'), []);
+  assert.equal(buttons(root, '記録を見る ›').length, 0);
+  assert.match(byClass(root, 'lesson-row')[0].textContent, /下書き/);
+  byClass(root, 'lesson-open')[0].click();
+  assert.equal(next.params.draft, true);
+  destroy();
+  destroy = edit(root, { ...ctx, params: next.params });
+  await settle();
+  assert.equal(buttons(root, '生徒の記録を見る').length, 0);
+  const changed = document.getElementById('edit-lesson-title');
+  changed.value = '確認用の授業';
+  await click('配信する');
+  assert.equal(dialog(), undefined);
+  changed.closest('form').fire('submit');
+  await settle();
+  await click('配信する');
+  assert.match(dialog().textContent, /1組.*確認用の授業/);
+  await click('やめる', dialog());
+  assert.deepEqual(await repo.listLessons('c1'), []);
+  await click('配信する');
+  await click('配信する', dialog());
+  assert.equal(next.params.draft, undefined);
+  assert.equal((await repo.listLessons('c1'))[0].title, '確認用の授業');
+  destroy();
+  destroy = list(root, ctx);
+  await settle();
+  await click('授業を作る');
+  document.getElementById('lesson-title').value = '即時';
+  await click('今すぐ配信');
+  assert.equal((await repo.listLessons('c1')).length, 2);
+  assert.deepEqual(await repo.forDrafts().listLessons('c1'), []);
+});
+
+test('下書きの保存先は名簿やクラスに使えない。既存の所属と重なると全クラスの保存を中止', async () => {
+  const net = createMemoryNet();
+  const repo = createRepo(net);
+  const id = draftClassId('c2');
+  assert.ok(id.length > 12);
+  await assert.rejects(repo.createClass(id, { name: '2組', year: 2026 }, 1));
+  await assert.rejects(repo.saveMembers(id, { set: { 's26-001': 1 } }));
+  await assert.rejects(repo.getLesson(id, 'l2'));
+  await net.set(`memberOf/s26-001/${id}`, true);
+  await assert.rejects(repo.forDrafts().createLessons([one, two], 1));
+  assert.equal(await net.get('lessons'), null);
+});
