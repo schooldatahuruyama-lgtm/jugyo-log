@@ -66,7 +66,7 @@ function lessonNode(lesson) {
     contents.push(el('section', {}, el('h3', { text: '振り返り' }),
       paragraph(`理解度: ${levelLabel(lesson.record.level)}`),
       fieldNode('分かったこと・学んだこと', lesson.record.learned, lesson.inks.learned),
-      fieldNode('疑問・まだ分からないこと', lesson.record.question, lesson.inks.question)));
+      fieldNode('疑問・身の回りの出来事', lesson.record.question, lesson.inks.question)));
   }
   if (lesson.replyProblem) contents.push(problem('reply'));
   else if (lesson.reply?.text || lesson.reply?.seen) contents.push(el('section', {}, el('h3', { text: '先生の返事' }),

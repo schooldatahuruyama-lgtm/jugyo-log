@@ -179,7 +179,7 @@ export function mount(root, ctx) {
         el('dl', { class: 'record-values' },
           el('dt', { text: '分かったこと・学んだこと' }), field('learned', '分かったこと')),
         el('dl', { class: 'record-values' },
-          el('dt', { text: '疑問・まだ分からないこと' }), field('question', '疑問'))),
+          el('dt', { text: '疑問・身の回りの出来事' }), field('question', '疑問・身の回りの出来事'))),
       ...(savedRecord?.resolution ? [el('div', { class: 'solution-note' },
         el('strong', { text: savedRecord.resolution.solved ? '疑問を解決' : '考え中' }),
         el('p', { text: savedRecord.resolution.memo }))] : []),
