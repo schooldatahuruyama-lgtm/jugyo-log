@@ -951,6 +951,7 @@ button.term-pill:disabled { opacity: 0.55; cursor: not-allowed; }
 }
 .field-hint-box[hidden] { display: none; }
 .field-hint-box p { margin: 0; }
+.field-prompt > span { word-break: keep-all; }
 .field-prompt { display: flex; align-items: flex-start; gap: 7px; font-size: 16px; font-weight: 700; }
 .field-prompt .lesson-icon { margin-top: 3px; }
 .field-hint-box .field-example { display: flex; gap: 5px; align-items: baseline; margin-top: 6px; font-size: 15px; color: #634c28; }
@@ -959,12 +960,33 @@ button.term-pill:disabled { opacity: 0.55; cursor: not-allowed; }
   color: #774504; background: #ffeebc; flex: none; font-weight: 700; line-height: 1.5;
 }
 .field-example > span:last-child { min-width: 0; }
+.reflection-writing {
+  min-width: 0; display: flex; flex-direction: column;
+  border: 1px solid var(--soft-line); border-radius: 11px; background: #fff;
+}
+.reflection-writing .student-writing-text { display: flex; flex-direction: column; flex: 1 0 auto; }
+.reflection-writing .student-record-count { margin: 0 12px 6px; }
+.student-lesson-reflection .reflection-writing textarea {
+  flex: 1 0 auto; border: 0; padding: 12px 15px; line-height: 1.75;
+}
+.reflection-writing:focus-within { outline: 2px solid var(--reflect); }
+.student-lesson-reflection .reflection-writing textarea:focus { outline: none; }
+.reflection-guide {
+  display: flex; align-items: flex-start; gap: 9px; margin: 0 14px; padding: 12px 0;
+  border-bottom: 1px dashed #b5d4c5; color: #285142; font-size: 16px; line-height: 1.75;
+}
+.reflection-guide .lesson-icon { margin-top: 3px; color: var(--reflect); }
+.reflection-guide p { margin: 0; min-width: 0; word-break: keep-all; line-break: strict; }
+.reflection-guide strong { color: #0a6748; background: linear-gradient(transparent 70%, #d9f5e4 70%); }
+.reflection-guide ~ div > .ink-field { margin-top: 10px; }
+.student-reflection-fields .field-example:first-child { margin-top: 0; }
 @media (orientation: landscape) and (min-width: 900px) {
   @supports (grid-template-rows: subgrid) {
-    .student-reflection-fields:has(.field-hint-box:not([hidden])) { row-gap: 0; grid-template-rows: auto auto auto; }
-    .student-reflection-fields:has(.field-hint-box:not([hidden])) > .field {
+    .has-hints .student-reflection-fields { row-gap: 0; grid-template-rows: auto auto auto; }
+    .has-hints .student-reflection-fields > .field {
       display: grid; grid-template-rows: subgrid; grid-row: 1 / 4;
     }
+    .reflection-writing { grid-row: 3; }
   }
 }
 @media (min-width: 900px) and (max-width: 1059px) {
@@ -974,6 +996,14 @@ button.term-pill:disabled { opacity: 0.55; cursor: not-allowed; }
   .student-record-level-buttons .level-face { width: 26px; height: 26px; }
 }
 @media (max-width: 620px) {
+  .reflection-guide { margin: 0 10px; padding: 10px 0; gap: 7px; font-size: 15px; }
+  .reflection-guide .lesson-icon { width: 18px; }
+  .student-lesson-reflection .reflection-writing textarea { font-size: 16px; padding: 11px 12px; }
+  .has-hints > .lesson-section-body { padding: 13px 11px 14px; }
+  .has-hints .student-writing-heading { justify-content: space-between; gap: 6px 2px; }
+  .has-hints .student-writing-heading .label { font-size: 15px; font-weight: 700; }
+  .has-hints .student-writing-switch > button { font-size: 14px; padding-inline: 4px; gap: 3px; }
+  .has-hints .student-writing-switch .lesson-icon { width: 15px; }
   .has-hints > .lesson-section-band {
     grid-template-columns: max-content minmax(0, 1fr) max-content; grid-template-areas: 'title hint hint' 'subtitle subtitle status'; column-gap: 4px; row-gap: 8px;
   }
@@ -982,12 +1012,12 @@ button.term-pill:disabled { opacity: 0.55; cursor: not-allowed; }
   .has-hints .lesson-section-description { font-size: 14px; text-wrap: balance; }
   .student-lesson-page .student-record-level-buttons .btn { font-size: 16px; gap: 6px; }
   .student-record-level-buttons .level-face { width: 27px; height: 27px; }
-  .field-hint-box .field-example { display: block; }
-  .field-example > span:first-child { margin-right: 4px; }
+  .field-hint-box .field-example { flex-wrap: wrap; row-gap: 3px; }
   .field-prompt { font-size: 15px; }
 }
 @media (max-width: 470px) {
   .has-hints > .lesson-section-band { padding-inline: 12px; }
+  .field-hint-box .field-example { flex-direction: column; align-items: flex-start; }
   .student-lesson-page .student-record-level-buttons .btn { min-height: 67px; padding: 7px 6px; gap: 5px; font-size: 15px; line-height: 1.45; }
   .student-record-level-buttons .level-face { width: 24px; height: 24px; }
   .student-writing-heading { gap: 8px; }
@@ -1002,6 +1032,7 @@ button.term-pill:disabled { opacity: 0.55; cursor: not-allowed; }
   .has-hints .reflection-status { font-size: 12px; }
 }
 @media (max-width: 379px) {
+  .has-hints .student-writing-heading { flex-direction: column; align-items: flex-start; }
   .has-hints .lesson-section-band h2 { font-size: 18px; gap: 6px; }
   .has-hints .lesson-section-icon { width: 32px; height: 32px; }
   .hint-toggle { font-size: 13px; gap: 3px; padding-inline: 6px; margin-block: -2px; }

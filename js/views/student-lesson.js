@@ -75,11 +75,17 @@ export function mount(root, ctx) {
 
   function textField(key, label, rows) {
     const id = `student-record-${key}`;
+    const guideId = key === 'question' ? `${id}-guide` : null;
     fields[key] = el('textarea', { id, rows, maxlength: CONFIG.recordTextMax,
-      'aria-describedby': `${id}-count`, oninput: editRecord });
+      'aria-describedby': guideId ? `${guideId} ${id}-count` : `${id}-count`, oninput: editRecord });
     counts[key] = el('p', { id: `${id}-count`, class: 'small student-record-count' });
-    const textArea = el('div', {}, fields[key], counts[key]);
-    const inkArea = el('div', { hidden: true });
+    const textArea = el('div', { class: 'student-writing-text' }, fields[key], counts[key]);
+    const inkArea = el('div', { hidden: true, role: guideId ? 'group' : null, 'aria-describedby': guideId });
+    const guide = guideId ? el('div', { class: 'reflection-guide', id: guideId },
+      lessonIcon('MessageCircleQuestion', 21),
+      el('p', {}, el('strong', { text: '疑問を書く' }), 'か、もしくは', el('wbr'),
+        '今日学んだことを使って、', el('wbr'),
+        el('strong', {}, '身の回りの出来事を', el('wbr'), '一つ説明'), 'してください。')) : null;
     const textLabel = el('span', { text: '文字' });
     const inkLabel = el('span', { text: '手書き' });
     const textButton = el('button', { type: 'button', 'aria-pressed': 'true',
@@ -90,7 +96,10 @@ export function mount(root, ctx) {
     return el('div', { class: 'field' }, el('div', { class: 'student-writing-heading' },
       el('label', { class: 'label', for: id, text: label }),
       el('div', { class: 'student-writing-switch', role: 'group', 'aria-label': `${label}の書き方` }, textButton, inkButton)),
-    key === 'memo' ? null : hints.field(key, fields[key]), textArea, inkArea);
+    key === 'memo' ? [textArea, inkArea] : [
+      hints.field(key, fields[key]),
+      el('div', { class: 'reflection-writing' }, guide, textArea, inkArea),
+    ]);
   }
 
   function syncWritingMode(key) {
@@ -143,7 +152,7 @@ export function mount(root, ctx) {
       el('div', { class: 'lesson-section-body' }, levels,
         el('div', { class: 'student-reflection-fields' },
           textField('learned', '分かったこと・学んだこと', 4),
-          textField('question', '疑問・まだ分からないこと', 4)))));
+          textField('question', '疑問・身の回りの出来事', 4)))));
   const reflectionBand = content.querySelectorAll('.student-lesson-reflection')[0].querySelectorAll('.lesson-section-band')[0];
   reflectionBand.append(stamp);
 

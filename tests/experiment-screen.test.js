@@ -65,6 +65,9 @@ test('通常の授業は今までのメモ欄を保ち、以前の実験記録�
 
 test('CER の問い・独立したヒント・自由記述の再編集と先生側の読み取り', async (t) => {
   const { root, open, guard, repo } = await setup(t);
+  assert.match(byId('student-record-question-guide').textContent, /身の回りの出来事を一つ説明/);
+  assert.equal(byClass(root, 'reflection-guide').length, 1);
+  fill('question', '窓辺の植物が光の方に曲がるのはなぜ？');
   assert.equal(byId('lab-pane-1').hidden, false);
   fill('prediction', '必要だと思う');
   byId('lab-tab-2').click();
@@ -98,6 +101,7 @@ test('CER の問い・独立したヒント・自由記述の再編集と先生�
   await open();
   assert.equal(byId('cer-essay').hidden, false);
   assert.equal(byId('student-record-memo').value, 'メモの内容');
+  assert.equal(byId('student-record-question').value, '窓辺の植物が光の方に曲がるのはなぜ？');
   await open(teacher);
   const record = byClass(root, 'experiment-record')[0].textContent;
   assert.match(record, /自分で書き直した文/);

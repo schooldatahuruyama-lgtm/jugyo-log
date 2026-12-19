@@ -99,10 +99,12 @@ test('作る・進み具合・文字の読み物・印刷。二度押しして�
   assert.equal(h.creates, 1); assert.equal(make.disabled, true);
   assert.ok(all(h.root, (node) => node.getAttribute('role') === 'status' && /1 \/ 1 個め/.test(node.textContent)).length);
   assert.ok(chooseBoxes(h.root).every((box) => box.disabled)); assert.equal(select(h.root, '年度').disabled, true);
-  gate.resolve({ memo: '<b>そのまま</b>\n次の行', level: 3, learned: '光の進み方' }); await settle();
+  gate.resolve({ memo: '<b>そのまま</b>\n次の行', level: 3, learned: '光の進み方', question: '鏡に顔が映るのは光が反射するから。' }); await settle();
   const reading = byClass(h.root, 'export-reading')[0];
   assert.match(reading.textContent, /2026年度.*出席番号: 2.*生徒 ID: TestStudent.*作った日: 2026\/11\/21/);
   assert.match(reading.textContent, /1\/2.*授業 l1/); assert.match(reading.textContent, /理解度: 分かった/);
+  assert.match(reading.textContent, /疑問・身の回りの出来事鏡に顔が映るのは光が反射するから。/);
+  assert.doesNotMatch(reading.textContent, /疑問を書くか、もしくは/);
   assert.match(reading.textContent, /確認用の返事.*✓ 先生が見ました/);
   assert.ok(byClass(reading, 'export-text').some((node) => node.textContent === '<b>そのまま</b>\n次の行'));
   assert.equal(all(reading, (node) => node.tagName === 'b' || node.tagName === 'button').length, 0);
