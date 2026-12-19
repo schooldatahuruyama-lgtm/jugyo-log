@@ -3,8 +3,9 @@
 // 知っているのはこのモジュールだけ。通信は引数の net（js/net.js の createNet、または js/dev/memory-net.js）で行う。
 // 読んだデータは形を確かめてから返す（欠けや型の違いがあっても落ちない）。
 import { formatStudentId, isStudentId } from './ids.js';
-import { checkLesson, checkUnitName, sortLessons, sortUnits } from './lesson-logic.js';
+import { checkLesson, checkUnitName, distributionKey, sortLessons, sortUnits } from './lesson-logic.js';
 import { normalizeRecord, tileMark, attachmentList, readResolution } from './record-logic.js';
+import { experimentSetting } from './experiment-logic.js';
 import { cleanReply, checkReply, toReply } from './reply-logic.js';
 import { CONFIG } from './config.js';
 import { inkPlaceKind, inkPagePlace, splitInkPlace } from './ink-logic.js';
@@ -133,7 +134,9 @@ function toUnit(id, v) {
 // 資料の目録と用語は生のオブジェクトで返す（表示のための選別はそれぞれの logic で行う）
 function toLesson(classId, id, v) {
   const l = isObj(v) ? v : {};
+  const experiment = experimentSetting(l.experiment);
   return {
+    ...(experiment ? { experiment } : {}),
     id,
     classId,
     date: typeof l.date === 'string' ? l.date : '',
@@ -142,6 +145,7 @@ function toLesson(classId, id, v) {
     materials: isObj(l.materials) ? l.materials : {},
     links: isObj(l.links) ? l.links : {},
     terms: isObj(l.terms) ? l.terms : {},
+    ...(typeof l.batchId === 'string' && l.batchId ? { batchId: l.batchId } : {}),
     createdAt: isNum(l.createdAt) ? l.createdAt : 0,
     updatedAt: isNum(l.updatedAt) ? l.updatedAt : 0,
   };
@@ -163,6 +167,37 @@ function regularClassId(id) {
 
 export function draftClassId(id) {
   return DRAFT_PREFIX + regularClassId(id);
+}
+
+// 確認画面を開いている間に、別の画面で資料や授業日が変わっていないかも調べる。
+function sameData(a, b) {
+  if (a === b) return true;
+  return isObj(a) && isObj(b) && Object.keys(a).length === Object.keys(b).length
+    && Object.keys(a).every((k) => Object.hasOwn(b, k) && sameData(a[k], b[k]));
+}
+
+function changedDistribution() {
+  const error = new Error('配信先か授業の内容が変わりました。');
+  error.code = 'distribution-changed';
+  return error;
+}
+
+function addPublication(patch, path, lesson, images, now, fromDraft = false) {
+  patch[`lessons/${path}`] = { ...lesson, updatedAt: now };
+  patch[`thumbs/${path}`] = images;
+  if (fromDraft) {
+    patch[`lessons/${DRAFT_PREFIX}${path}`] = null;
+    patch[`thumbs/${DRAFT_PREFIX}${path}`] = null;
+  }
+}
+
+// 別の組に渡す項目を限定する。外した資料の縮小画像や、授業固有の追加情報は引き継がない。
+function copyForClass({ raw, images }) {
+  const fields = ['date', 'title', 'unitId', 'materials', 'terms', 'links', 'createdAt', 'batchId', 'experiment'];
+  return {
+    raw: Object.fromEntries(fields.filter((k) => raw[k] != null).map((k) => [k, raw[k]])),
+    images: Object.fromEntries(entriesOf(images).filter(([id]) => isObj(raw.materials?.[id]))),
+  };
 }
 
 export function createRepo(net, { draft = false } = {}) {
@@ -305,16 +340,65 @@ export function createRepo(net, { draft = false } = {}) {
       if (existing || !isObj(lesson) || checkLesson(lesson, { titleMax: CONFIG.lessonTitleMax })) {
         throw new Error('配信できる下書きがありません');
       }
-      await net.update('', {
-        [`lessons/${path}`]: { ...lesson, updatedAt: now },
-        [`thumbs/${path}`]: images,
-        [`lessons/${source}`]: null,
-        [`thumbs/${source}`]: null,
-      });
+      const patch = {};
+      addPublication(patch, path, lesson, images, now, true);
+      await net.update('', patch);
+    },
+
+    // 各組の下書きはそのまま配信し、授業のない組だけにコピーする。
+    // 読み込みや照合が一つでも失敗したら、どの組にも書き込まない。
+    async publishDistribution(source, targets, now) {
+      const batch = distributionKey(source.lesson);
+      const single = targets.length === 1 && targets[0].cls.id === source.cls.id;
+      if (!targets.length || (!single && !batch)
+          || new Set(targets.map((row) => row.cls.id)).size !== targets.length) throw changedDistribution();
+      const classes = await net.get('classes');
+      const checks = new Map([[source.cls.id, source]]);
+      for (const row of targets) {
+        if (row.lesson && !row.lesson.draft) throw changedDistribution();
+        if (row.cls.id === source.cls.id) {
+          if (!source.lesson.draft || !sameData(row.lesson, source.lesson)) throw changedDistribution();
+        } else checks.set(row.cls.id, row);
+      }
+      const verified = new Map();
+      await Promise.all([...checks.values()].map(async ({ cls, lesson }) => {
+        const cid = regularClassId(cls.id);
+        if (cls.year !== source.cls.year || classes?.[cid]?.year !== cls.year
+            || classes[cid].name !== cls.name) throw changedDistribution();
+        const [sent, unsent] = await Promise.all([
+          net.get(`lessons/${cid}`), net.get(`lessons/${draftClassId(cid)}`),
+        ]);
+        // コピー先の ID は同じ一括作成なら毎回同じ。再試行で別の授業を増やさない。
+        const id = lesson ? key(lesson.id) : batch;
+        if (!single && [...entriesOf(sent), ...entriesOf(unsent)]
+          .filter(([, value]) => isObj(value) && distributionKey(value) === batch).length !== (lesson ? 1 : 0)) {
+          throw changedDistribution();
+        }
+        if (!lesson) {
+          if (sent?.[id] != null || unsent?.[id] != null) throw changedDistribution();
+          return;
+        }
+        const raw = (lesson.draft ? unsent : sent)?.[id];
+        const current = toLesson(cid, id, raw);
+        if (!isObj(raw) || (lesson.draft ? sent : unsent)?.[id] != null
+            || distributionKey(current) !== batch || checkLesson(current, { titleMax: CONFIG.lessonTitleMax })
+            || !sameData({ ...current, draft: Boolean(lesson.draft) }, { ...lesson, draft: Boolean(lesson.draft) })) {
+          throw changedDistribution();
+        }
+        const images = await net.get(`thumbs/${lesson.draft ? draftClassId(cid) : cid}/${id}`);
+        verified.set(cid, { raw, images });
+      }));
+      const copy = copyForClass(verified.get(source.cls.id));
+      const patch = {};
+      for (const { cls, lesson } of targets) {
+        const { raw, images } = lesson ? verified.get(cls.id) : copy;
+        addPublication(patch, `${cls.id}/${lesson ? lesson.id : batch}`, raw, images, now, Boolean(lesson));
+      }
+      await net.update('', patch);
     },
 
     // 複数クラスの授業を、1 回のルート update で一緒に作る
-    async createLessons(items, now) {
+    async createLessons(items, now, batchId = null) {
       // 古いデータや手動登録に万一同じ ID があれば、生徒が読める場所には保存しない。
       if (draft && items.length) {
         const memberships = entriesOf(await net.get('memberOf'));
@@ -324,8 +408,11 @@ export function createRepo(net, { draft = false } = {}) {
         }
       }
       const patch = {};
-      for (const { classId, lessonId, date, title, unitId } of items) {
+      for (const { classId, lessonId, date, title, unitId, experiment } of items) {
         const lesson = { date, title, createdAt: now, updatedAt: now };
+        const setting = experimentSetting(experiment);
+        if (setting) lesson.experiment = setting;
+        if (batchId) lesson.batchId = batchId;
         if (unitId) lesson.unitId = unitId;
         patch[`lessons/${lessonClassId(classId)}/${key(lessonId)}`] = lesson;
       }
@@ -334,12 +421,13 @@ export function createRepo(net, { draft = false } = {}) {
     },
 
     // 資料・リンク・用語・作成日時は残し、編集した項目だけを書く。空の単元は外す
-    async updateLesson(classId, lessonId, { date, title, unitId }, now) {
+    async updateLesson(classId, lessonId, { date, title, unitId, experiment }, now) {
       const path = `lessons/${lessonClassId(classId)}/${key(lessonId)}`;
       await net.update('', {
         [`${path}/date`]: date,
         [`${path}/title`]: title,
         [`${path}/unitId`]: unitId || null,
+        ...(experiment === undefined ? {} : { [`${path}/experiment`]: experimentSetting(experiment) }),
         [`${path}/updatedAt`]: now,
       });
     },
@@ -427,12 +515,13 @@ export function createRepo(net, { draft = false } = {}) {
       const cid = key(classId);
       const lid = key(lessonId);
       const sid = key(studentId);
-      const { memo, level, learned, question } = normalizeRecord(record, { max: CONFIG.recordTextMax });
+      const { memo, level, learned, question, experiment } = normalizeRecord(record, { max: CONFIG.recordTextMax });
       const path = `records/${cid}/${lid}/${sid}`;
       await net.update('', {
         [`${path}/memo`]: memo,
         [`${path}/learned`]: learned,
         [`${path}/question`]: question,
+        ...(experiment ? { [`${path}/experiment`]: experiment } : {}),
         [`${path}/updatedAt`]: now,
         [`${path}/level`]: level,
         [`marks/${sid}/${cid}/${lid}`]: level,

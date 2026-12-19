@@ -1,5 +1,6 @@
 // 記録の形と、サーバー・下書きの選び方。通信や現在時刻の取得はしない。
 import { CONFIG } from './config.js';
+import { normalizeExperiment } from './experiment-logic.js';
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -25,23 +26,32 @@ export function readResolution(value) {
 
 export function normalizeRecord(v, { max }) {
   const record = isObj(v) ? v : {};
+  const experiment = normalizeExperiment(record.experiment);
   const text = (value) => (typeof value === 'string' ? value.slice(0, max) : '');
   return {
     memo: text(record.memo),
     level: isLevel(record.level) ? record.level : null,
     learned: text(record.learned),
     question: text(record.question),
+    ...(experiment ? { experiment } : {}),
   };
 }
 
 export function sameRecord(a, b) {
-  return ['memo', 'level', 'learned', 'question'].every((field) => a?.[field] === b?.[field]);
+  return ['memo', 'level', 'learned', 'question'].every((field) => a?.[field] === b?.[field])
+    && JSON.stringify(a?.experiment) === JSON.stringify(b?.experiment);
 }
 
 export function pickInitial(server, draft, { max }) {
   const updatedAt = isNum(server?.updatedAt) ? server.updatedAt : 0;
   const fromDraft = isObj(draft) && isObj(draft.record) && isNum(draft.editedAt) && draft.editedAt > updatedAt;
-  return { record: normalizeRecord(fromDraft ? draft.record : server, { max }), fromDraft, updatedAt };
+  const record = normalizeRecord(fromDraft ? draft.record : server, { max });
+  // 旧版で作られた下書きには実験欄がない。復旧時も既存の実験は残す。
+  if (fromDraft && !record.experiment) {
+    const experiment = normalizeExperiment(server?.experiment);
+    if (experiment) record.experiment = experiment;
+  }
+  return { record, fromDraft, updatedAt };
 }
 
 export function tileMark(level) {

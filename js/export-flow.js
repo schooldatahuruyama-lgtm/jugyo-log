@@ -2,6 +2,7 @@
 import { CONFIG } from './config.js';
 import { materialList } from './lesson-logic.js';
 import { attachmentList, attachmentLabels, normalizeRecord } from './record-logic.js';
+import { discussionFields } from './experiment-logic.js';
 import { mergedTerms } from './term-logic.js';
 import { linkList, linkLabel } from './link-logic.js';
 import { pictureIndex } from './ink-logic.js';
@@ -56,6 +57,7 @@ export async function gatherLesson({ repo, files, classId, lesson, studentId, my
   const labels = attachmentLabels(attachments);
   const result = {
     id: lesson.id, date: lesson.date, title: lesson.title,
+    ...(lesson.experiment?.question ? { experimentQuestion: lesson.experiment.question } : {}),
     terms: mergedTerms(lesson, myTerms).map(({ text }) => text),
     materials: withMaterials ? materials.map(({ id, kind, type, name }) => ({ id, kind, type, name, pictures: [], skipped: 0, problem: null })) : null,
     links: withMaterials ? linkList(lesson.links).filter((link) => link.ok).map((link) => ({ label: linkLabel(link), url: link.url })) : null,
@@ -150,7 +152,9 @@ export async function gatherLesson({ repo, files, classId, lesson, studentId, my
       } catch { checkAbort(signal); item.problem = 'image'; }
     }
   }
-  for (const field of CONFIG.inkFields) {
+  // 選んでいない書き方の下書きで、通信や印刷用の画像枠を使わない。
+  const fields = ['memo', 'learned', 'question', 'prediction', 'result', ...discussionFields(result.record?.experiment)];
+  for (const field of fields) {
     checkAbort(signal);
     const index = record?.ink?.[field];
     if (!index) continue;

@@ -3,6 +3,7 @@ import { el, confirmDialog, toast, statusChip } from '../ui.js';
 import { draftClassId } from '../repo.js';
 import { lessonIcon } from './parts/lesson-icon.js';
 import { CONFIG } from '../config.js';
+import { experimentSettingField } from './parts/experiment-setting.js';
 import { newId } from '../ids.js';
 import { checkLesson, sortUnits, materialList, nextOrder, moveInOrder } from '../lesson-logic.js';
 import { cleanTerm, checkTerm, termKey, lessonTerms, suggestTerms } from '../term-logic.js';
@@ -11,6 +12,7 @@ import { compressImage, dataUrlToBase64 } from '../image.js';
 import { openPdf, pdfThumb } from '../pdf.js';
 import { addMaterialFlow, removeMaterialFlow } from '../material-flow.js';
 import { lessonStatus } from './parts/lesson-status.js';
+import { chooseDistribution } from './parts/lesson-distribution.js';
 import { teacherNav } from './parts/teacher-nav.js';
 import { openViewer } from './parts/viewer.js';
 import { openVideo } from './parts/video-player.js';
@@ -38,6 +40,7 @@ export function mount(root, ctx) {
   let lesson = null;
   let cls = null;
   let classes = [];
+  let lessonUnits = [];
   let thumbs = {};
   let ready = false;
   let loading = false;
@@ -59,7 +62,8 @@ export function mount(root, ctx) {
   const date = el('input', { id: 'edit-lesson-date', type: 'date' });
   const title = el('input', { id: 'edit-lesson-title', type: 'text', autocomplete: 'off' });
   const unit = el('select', { id: 'edit-lesson-unit' });
-  const snapshot = () => JSON.stringify([date.value, title.value, unit.value]);
+  const experiment = experimentSettingField();
+  const snapshot = () => JSON.stringify([date.value, title.value, unit.value, experiment.get()]);
   const dirty = () => lesson !== null && snapshot() !== baseline;
   const infoError = el('div', { class: 'error', role: 'alert', hidden: true });
   const save = el('button', { type: 'submit', class: 'btn btn-primary', text: draft ? '下書きに保存' : '保存する' });
@@ -70,7 +74,7 @@ export function mount(root, ctx) {
     el('div', { class: 'field' }, el('label', { class: 'label', for: 'edit-lesson-title', text: '授業名' }),
       el('p', { class: 'small muted field-hint', text: `${CONFIG.lessonTitleMax} 文字まで` }), title),
     el('div', { class: 'field' }, el('label', { class: 'label', for: 'edit-lesson-unit', text: '単元' }), unit),
-    infoError, infoStatus, el('div', { class: 'dialog-actions' }, save));
+    experiment.node, infoError, infoStatus, el('div', { class: 'dialog-actions' }, save));
   const termList = el('div', { class: 'term-list' });
   const termError = el('p', { class: 'error term-message', role: 'alert' });
   const termLimit = el('p', { class: 'small term-message', role: 'status' });
@@ -106,11 +110,11 @@ export function mount(root, ctx) {
     el('p', { text: 'YouTube の動画は、生徒の画面の中で再生されます。そのほかのサイトは、別のタブで開きます。' }),
     linkForm, linkError, linksArea);
   const heading = el('h1', { class: 'lesson-edit-heading', text: '授業の編集' });
-  const publish = el('button', { type: 'button', class: 'btn btn-primary', onclick: publishDraft }, lessonIcon('Send'), '配信する');
+  const publish = el('button', { type: 'button', class: draft ? 'btn btn-primary' : 'btn', onclick: publishLesson });
   const content = el('div', { hidden: true }, heading,
     el('div', { class: 'lesson-visibility' }, lessonStatus(draft),
       el('span', { text: draft ? '先生だけが見られます。' : 'このクラスの生徒に公開中です。' }),
-      draft ? publish : el('button', {
+      publish, draft ? null : el('button', {
         type: 'button', class: 'btn', text: '生徒の記録を見る', onclick: () => ctx.navigate('t-review', { classId, lessonId }),
       })),
     el('div', { class: 'lesson-edit-top' }, infoForm, termsSection),
@@ -199,6 +203,11 @@ export function mount(root, ctx) {
       ]);
       if (!alive) return;
       lesson = loadedLesson;
+      lessonUnits = units;
+      const multiple = classes.some((c) => c.year === cls.year && c.id !== classId);
+      publish.hidden = !draft && !multiple;
+      publish.replaceChildren(lessonIcon('Send'), document.createTextNode(
+        !draft ? '別のクラスに配信' : multiple ? '配信先を選ぶ' : '配信する'));
       if (!lesson.links || typeof lesson.links !== 'object' || Array.isArray(lesson.links)) lesson.links = {};
       thumbs = loadedThumbs;
       date.value = lesson.date;
@@ -209,6 +218,7 @@ export function mount(root, ctx) {
         unit.append(el('option', { value: lesson.unitId, text: '（見つからない単元）' }));
       }
       unit.value = lesson.unitId;
+      experiment.set(lesson.experiment);
       baseline = snapshot();
       heading.textContent = `${cls.name}・授業の編集`;
       ready = true;
@@ -228,9 +238,9 @@ export function mount(root, ctx) {
     }
   }
 
-  async function publishDraft() {
-    if (!draft || linksLocked()) return;
-    if (dirty()) { toast('授業の変更を先に下書きに保存してください。'); return; }
+  async function publishLesson() {
+    if (linksLocked()) return;
+    if (dirty()) { toast('授業の変更を先に保存してください。'); return; }
     if (termInput.value.trim() || linkUrl.value.trim() || linkTitle.value.trim()) {
       toast('入力中の用語やリンクを先に足すか、入力欄を空にしてください。');
       return;
@@ -238,6 +248,23 @@ export function mount(root, ctx) {
     saving = true;
     syncControls();
     try {
+      if (classes.some((c) => c.year === cls.year && c.id !== classId)) {
+        const result = await chooseDistribution({
+          ctx, cls, lesson: { ...lesson, draft }, units: lessonUnits, signal: dialogs.signal,
+        });
+        if (!alive) return;
+        if (result.action !== 'return') {
+          await ctx.navigate('t-lessons', { classId, matrix: result.action === 'matrix' }, { confirmed: true });
+        } else if (draft && result.sentIds.has(classId)) {
+          ready = false;
+          await ctx.navigate('t-lesson', { classId, lessonId }, { confirmed: true });
+        } else if (result.refresh) {
+          ready = false;
+          await load();
+        }
+        return;
+      }
+      if (!draft) return;
       const ok = await confirmDialog({
         title: '授業を配信しますか？',
         body: `${cls.name} の生徒に「${lesson.title}」とその資料・用語・リンクが見えるようになります。`,
@@ -253,13 +280,17 @@ export function mount(root, ctx) {
     } catch {
       if (alive) pageMessage.replaceChildren(el('p', { class: 'error', role: 'alert',
         text: '配信を確認できませんでした。授業の一覧で配信状況を確かめてください。' }));
-    } finally { saving = false; syncControls(); }
+    } finally {
+      saving = false;
+      syncControls();
+      if (alive && ready) publish.focus();
+    }
   }
 
   async function saveInfo(ev) {
     ev.preventDefault();
     if (!ready || saving || materialBusy || linkBusy || selecting || pending) return;
-    const values = { date: date.value, title: title.value.trim(), unitId: unit.value };
+    const values = { date: date.value, title: title.value.trim(), unitId: unit.value, experiment: experiment.get() };
     const code = checkLesson(values, { titleMax: CONFIG.lessonTitleMax });
     infoError.hidden = !code;
     if (code) {
@@ -275,6 +306,7 @@ export function mount(root, ctx) {
       await repo.updateLesson(classId, lessonId, values, ctx.now());
       if (!alive) return;
       lesson = { ...lesson, ...values };
+      if (!values.experiment) delete lesson.experiment;
       title.value = values.title;
       baseline = snapshot();
       infoStatus.replaceChildren(statusChip('ok', '保存しました'));

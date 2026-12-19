@@ -190,12 +190,14 @@ test('check は段階 0 の規則と同じ', () => {
   assert.deepEqual(rules.check, check);
 });
 
-test('analytics と解決メモ以外の規則は追加前と文字単位で同じ', () => {
+test('analytics・解決メモ・実験の追加箇所以外の規則は追加前と文字単位で同じ', () => {
   const text = readFileSync(at('docs/setup/rules.json'), 'utf8');
   const start = text.indexOf('    "analytics": {');
   const end = text.indexOf('\n    "removed": {', start) + 1;
   assert.ok(start >= 0 && end > start);
   const before = (text.slice(0, start) + text.slice(end)).replace(/\r\n/g, '\n')
+    .replace(/^            "experiment": \{\n(?:              .*\n)+            \},\n/m, '')
+    .replaceAll(" || $field === 'prediction' || $field === 'result' || $field === 'claim' || $field === 'evidence' || $field === 'reasoning' || $field === 'discussion'", '')
     .replace(/^            "resolution": \{\n(?:              .*\n){4}            \},\n/m, '');
   assert.equal(createHash('sha256').update(before).digest('hex'),
     '2fa5f6770292a68962929dca279322acf5300417a70caf36410a3f9b9674c1cf');
@@ -736,7 +738,7 @@ test('理科クエストの state・log は消した生徒の本人でも読め�
 test('records の中身は決まった項目だけ', () => {
   const sid = rules.records.$classId.$lessonId.$sid;
   const fields = Object.keys(sid).filter((k) => !k.startsWith('.')).sort();
-  assert.deepEqual(fields, ['$other', 'attachments', 'ink', 'inkCleared', 'inkPages', 'inkPagesCleared', 'learned', 'level', 'memo', 'question', 'resolution', 'updatedAt']);
+  assert.deepEqual(fields, ['$other', 'attachments', 'experiment', 'ink', 'inkCleared', 'inkPages', 'inkPagesCleared', 'learned', 'level', 'memo', 'question', 'resolution', 'updatedAt']);
   assert.equal(sid.resolution['.validate'], "newData.hasChildren(['solved', 'memo'])");
   assert.equal(sid.resolution.solved['.validate'], 'newData.isBoolean()');
   assert.equal(sid.resolution.memo['.validate'], 'newData.isString() && newData.val().length <= 1200');
@@ -773,7 +775,7 @@ test('手書き目録は必須 4 項目と写真用の on。bytes と strokes �
   // 形の式を小さい代役で評価する。権限の実動作は公開後の規則の確認で試す。
   const accepts = (rule, value, name = 'memo') => evaluateInkRule(rule, name, snapshot(value), snapshot({}).child('ink').child(name));
   const index = { fileId: 'file', bytes: 400000, strokes: 2000, updatedAt: 1 };
-  for (const name of ['memo', 'learned', 'question']) assert.equal(accepts(field['.validate'], index, name), true);
+  for (const name of ['memo', 'learned', 'question', 'prediction', 'result', 'claim', 'evidence', 'reasoning', 'discussion']) assert.equal(accepts(field['.validate'], index, name), true);
   assert.equal(accepts(field['.validate'], index, 'other'), false);
   const { strokes, ...missing } = index;
   assert.equal(accepts(field['.validate'], missing), false);
@@ -791,7 +793,7 @@ test('手書きの削除時刻は数だけ。権限は records から引き継�
   assert.ok(cleared.$field['.validate'].endsWith(" && newData.isNumber() && (!data.exists() || newData.val() > data.val()) && (!data.parent().parent().child('ink').child($field).exists() || newData.val() > data.parent().parent().child('ink').child($field).child('updatedAt').val())"));
   assert.deepEqual(rulesIn(cleared).filter(([, k]) => k === '.read' || k === '.write'), []);
   const accepts = (field, value) => evaluateInkRule(cleared.$field['.validate'], field, snapshot(value), snapshot({}).child('inkCleared').child(field));
-  for (const field of ['memo', 'learned', 'question']) {
+  for (const field of ['memo', 'learned', 'question', 'prediction', 'result', 'claim', 'evidence', 'reasoning', 'discussion']) {
     for (const value of [0, 20]) assert.equal(accepts(field, value), true);
     for (const value of ['20', false, {}, [], null, NaN, Infinity]) assert.equal(accepts(field, value), false);
   }
@@ -801,7 +803,7 @@ test('手書きの削除時刻は数だけ。権限は records から引き継�
 test('手書きと全消去は、書きこむ前の目録・削除時刻の両方より新しい時刻だけを受けつける', () => {
   const sid = rules.records.$classId.$lessonId.$sid;
   const index = { fileId: 'file', bytes: 42, strokes: 1 };
-  for (const field of ['memo', 'learned', 'question']) {
+  for (const field of ['memo', 'learned', 'question', 'prediction', 'result', 'claim', 'evidence', 'reasoning', 'discussion']) {
     for (const [inkTime, clearedTime] of [[undefined, undefined], [20, undefined], [undefined, 20], [20, 30], [30, 20]]) {
       const record = snapshot({
         ink: inkTime === undefined ? {} : { [field]: { ...index, updatedAt: inkTime } },
@@ -886,4 +888,38 @@ test('下書きと小さい画像は所属先と別の場所に置き、組の�
     assert.equal(read({ uid: 't' }, root, id), true);
   }
   assert.equal(rules.memberOf['.write'], rules.lessons['.read']);
+});
+
+test('実験の記録では権限を追加せず、入力形式、種類、行番号、長さを制限する', () => {
+  const exp = rules.records.$classId.$lessonId.$sid.experiment;
+  assert.deepEqual(rulesIn(exp).filter(([, k]) => ['.read', '.write'].includes(k)), []);
+  assert.deepEqual(Object.keys(exp).sort(), ['.validate', '$other', 'mode', 'freeEdited', 'prediction', 'result',
+    'claim', 'evidence', 'reasoning', 'discussion', 'table'].sort());
+  assert.equal(exp.$other['.validate'], false);
+  assert.equal(exp['.validate'], "newData.hasChildren(['mode', 'freeEdited'])");
+  assert.equal(exp.freeEdited['.validate'], 'newData.isBoolean()');
+  const run = (node, value) => new Function('newData', `return (${node['.validate']});`)(snapshot(value));
+  for (const value of ['cer', 'free', 'other', '', 1, false]) {
+    assert.equal(run(exp.mode, value), value === 'cer' || value === 'free');
+  }
+  for (const key of ['prediction', 'result', 'claim', 'evidence', 'reasoning', 'discussion']) {
+    const max = key === 'discussion' ? 6200 : 2000;
+    assert.equal(run(exp[key], 'あ'.repeat(max)), true);
+    assert.equal(run(exp[key], 'あ'.repeat(max + 1)), false);
+    assert.equal(run(exp[key], {}), false);
+  }
+  const row = exp.table.$row;
+  assert.equal(exp.table['.validate'], "newData.hasChildren(['headings', 'r1'])");
+  assert.equal(row.$other['.validate'], false);
+  const rule = row['.validate'].replace('$row.matches(/^r([1-9]|1[0-9]|20)$/)', '/^r([1-9]|1[0-9]|20)$/.test($row)');
+  const accepts = new Function('$row', 'newData', `return (${rule});`);
+  const complete = snapshot({ left: '値', right: '' });
+  for (const name of ['headings', 'r1', 'r9', 'r10', 'r20']) assert.equal(accepts(name, complete), true);
+  for (const name of ['r0', 'r01', 'r21', 'r200', 'unused']) assert.equal(accepts(name, complete), false);
+  assert.equal(accepts('r1', snapshot({ left: '値' })), false);
+  for (const key of ['left', 'right']) {
+    assert.equal(run(row[key], 'あ'.repeat(72)), true);
+    assert.equal(run(row[key], 'あ'.repeat(73)), false);
+    assert.equal(run(row[key], 42), false);
+  }
 });

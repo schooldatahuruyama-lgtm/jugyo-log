@@ -6,6 +6,7 @@ import { emptyInk, isEmptyInk, serializeInk, serverInkTime } from '../js/ink-log
 import { createInkSaver } from '../js/ink-saver.js';
 import { CONFIG } from '../js/config.js';
 import { normalizeRecord } from '../js/record-logic.js';
+import { experimentEntries } from '../js/experiment-logic.js';
 import { createRepo } from '../js/repo.js';
 import { createMemoryNet } from '../js/dev/memory-net.js';
 import { createRecordQueue } from '../js/record-queue.js';
@@ -911,7 +912,7 @@ function teacherSetup(text = '') {
   const el = (...args) => { const node = viewNode(...args); nodes.push(node); return node; };
   const pane = () => ({ node: el('div'), destroy() {} });
   const mount = viewFunction('../js/views/teacher-record.js', 'mount', {
-    el, CONFIG, dateLabel: () => '', normalizeRecord, loadInkFlow, inkLoadReason,
+    el, CONFIG, dateLabel: () => '', normalizeRecord, experimentEntries, loadInkFlow, inkLoadReason,
     reviewPeople: (_, records) => [{ studentId: 's26-001', number: 1, inRoster: true, record: records['s26-001'] }],
     neighbors: () => ({ prev: null, next: null }), levelLabel: () => '',
     teacherNav: () => el('nav'), materialPane: pane, attachmentPane: pane, termRow: pane, headingIcon: () => el('span'),
