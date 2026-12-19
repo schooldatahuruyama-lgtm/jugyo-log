@@ -17,19 +17,19 @@ export function reflectionHints() {
 
   function field(key, input) {
     const box = el('aside', { id: `hint-${key}`, class: 'field-hint-box', hidden: true,
-      'aria-label': key === 'learned' ? '分かったことのヒント' : '疑問のヒント' });
+      'aria-label': key === 'learned' ? '分かったことのヒント' : '疑問・身の回りの出来事のヒント' });
     boxes[key] = { box, input, description: input.getAttribute('aria-describedby') };
     return box;
   }
 
   function setLesson(lesson) {
-    const prompts = reflectionPrompts(lesson);
-    for (const [key, { box }] of Object.entries(boxes)) {
-      const [prompt, opening] = prompts[key];
-      box.replaceChildren(
-        el('p', { class: 'field-prompt' }, lessonIcon('Lightbulb'), el('span', { text: prompt })),
-        el('p', { class: 'field-example' }, el('span', { text: '書き出しの例' }), el('span', { text: `「${opening}」` })));
-    }
+    const { learned, question, explanation } = reflectionPrompts(lesson);
+    const example = (name, opening) => el('p', { class: 'field-example' },
+      el('span', { text: name }), el('span', { text: `「${opening}」` }));
+    boxes.learned.box.replaceChildren(
+      el('p', { class: 'field-prompt' }, lessonIcon('Lightbulb'), el('span', { text: learned[0] })),
+      example('書き出しの例', learned[1]));
+    boxes.question.box.replaceChildren(example('疑問の例', question), example('説明の例', explanation));
   }
 
   function show(open) {

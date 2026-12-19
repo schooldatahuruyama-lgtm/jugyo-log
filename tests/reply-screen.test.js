@@ -824,26 +824,62 @@ test('生徒授業: ヒントは初めは閉じる。開閉だけでは記録も
   assert.ok(boxes.every((b) => b.hidden));
   toggle.click();
   assert.equal(toggle.getAttribute('aria-expanded'), 'true');
-  assert.ok(boxes.every((b) => !b.hidden && b.textContent.includes('書き出しの例')));
+  assert.ok(boxes.every((b) => !b.hidden));
+  assert.match(boxes[0].textContent, /書き出しの例/);
+  assert.match(boxes[1].textContent, /疑問の例.*説明の例/);
   assert.match(boxes[0].textContent, /<img src=x>/);
   assert.equal(boxes[0].querySelectorAll('img').length, 0);
   assert.match(boxes[1].textContent, /震源/);
+  const description = { learned: 'student-record-learned-count', question: 'student-record-question-guide student-record-question-count' };
   for (const key of ['learned', 'question']) {
     const input = document.getElementById(`student-record-${key}`);
     assert.equal(input.value, '');
-    assert.equal(input.getAttribute('aria-describedby'), `hint-${key} student-record-${key}-count`);
+    assert.equal(input.getAttribute('aria-describedby'), `hint-${key} ${description[key]}`);
   }
   toggle.fire('keydown', { key: 'Escape', isComposing: true });
   assert.equal(toggle.getAttribute('aria-expanded'), 'true');
   toggle.fire('keydown', { key: 'Escape' });
   assert.ok(boxes.every((b) => b.hidden));
-  assert.equal(document.getElementById('student-record-question').getAttribute('aria-describedby'), 'student-record-question-count');
+  assert.equal(document.getElementById('student-record-question').getAttribute('aria-describedby'), description.question);
   await h.advance();
   assert.equal(await h.repo.getRecord(ids.classId, ids.lessonId, ids.studentId), null);
   assert.equal(h.ctx.drafts.list(ids.studentId).length, 0);
   assert.equal(byClass(h.root, 'student-lesson-states')[0].textContent, '');
   toggle.click(); h.open('lesson'); await settle();
   assert.ok(byClass(h.root, 'field-hint-box').every((b) => b.hidden));
+});
+
+test('生徒授業: 疑問と説明の案内を常に表示し、説明の本文だけを保存して生徒・先生が読み直せる', async (t) => {
+  const h = await setup(t);
+  const args = [ids.classId, ids.lessonId, ids.studentId];
+  const title = '疑問・身の回りの出来事';
+  const guide = '疑問を書くか、もしくは今日学んだことを使って、身の回りの出来事を一つ説明してください。';
+  const answer = 'コップの外に水滴がついたのは、近くの空気が冷えて水蒸気が水滴に変わったからだ。';
+  await h.repo.updateLesson(ids.classId, ids.lessonId, { date: '2026-12-18', title: '空気中の水蒸気と露点' }, h.ctx.now());
+  h.open('lesson'); await settle();
+  const input = document.getElementById('student-record-question');
+  const note = document.getElementById('student-record-question-guide');
+  const field = input.closest('.field');
+  assert.equal(field.querySelectorAll('label')[0].textContent, title);
+  assert.equal(byClass(h.root, 'reflection-guide').length, 1);
+  assert.equal(note.textContent, guide);
+  assert.ok(input.closest('.reflection-writing').contains(note));
+  assert.equal(input.value, '');
+  const hints = document.getElementById('hint-question');
+  assert.ok(hints.hidden);
+  buttons(h.root, 'ヒントを見る')[0].click();
+  assert.equal(hints.textContent, '疑問の例「どうして、同じコップでも…」説明の例「冷たいコップに水滴がつくのは、…」');
+  input.value = answer; input.fire('input');
+  buttons(h.root, 'ヒントを閉じる')[0].click();
+  assert.equal(input.value, answer);
+  await h.advance();
+  assert.equal((await h.repo.getRecord(...args)).question, answer);
+  h.open('lesson'); await settle();
+  assert.equal(document.getElementById('student-record-question').value, answer);
+  assert.ok(document.getElementById('hint-question').hidden);
+  h.open('t-record'); await settle();
+  assert.ok(h.root.textContent.includes(title + answer));
+  assert.ok(!h.root.textContent.includes(guide));
 });
 
 test('生徒授業: 書きかけの文字・手書き・理解度・先生のスタンプを保ってヒントを開閉する', async (t) => {
@@ -863,6 +899,9 @@ test('生徒授業: 書きかけの文字・手書き・理解度・先生のス
   const level = buttons(levels, '分かった')[0];
   level.click();
   buttons(h.root, '手書き')[2].click(); await settle();
+  const guide = document.getElementById('student-record-question-guide');
+  assert.ok(question.parentNode.hidden);
+  for (let node = guide; node; node = node.parentNode) assert.equal(node.hidden, false);
   const paper = byClass(h.root, 'ink-paper')[0]; draw(paper);
   const paths = paper.querySelectorAll('path');
   assert.ok(paths.length > 0);
@@ -877,6 +916,7 @@ test('生徒授業: 書きかけの文字・手書き・理解度・先生のス
   assert.equal(paper.querySelectorAll('path').at(-1), paths.at(-1));
   assert.equal(document.getElementById('student-record-learned'), learned);
   assert.equal(document.getElementById('student-record-question'), question);
+  assert.equal(document.getElementById('student-record-question-guide'), guide);
   assert.equal(document.getElementById('student-record-memo'), memo);
   await h.advance();
   const saved = await h.repo.getRecord(ids.classId, ids.lessonId, ids.studentId);
