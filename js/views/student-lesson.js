@@ -14,6 +14,8 @@ import { termRow } from './parts/term-row.js';
 import { inkField } from './parts/ink-field.js';
 import { replyBox } from './parts/reply-box.js';
 import { stampKind } from '../reply-logic.js';
+import { EXPERIMENT_FIELDS, FIELD_LABELS, hasExperiment } from '../experiment-logic.js';
+import { experimentEditor } from './parts/experiment.js';
 
 export function mount(root, ctx) {
   const { classId, lessonId } = ctx.params;
@@ -23,6 +25,8 @@ export function mount(root, ctx) {
   let loading = false;
   let ready = false;
   let saver = null;
+  let experiment = null;
+  let detachMedia = null;
   let record = normalizeRecord(null, { max: CONFIG.recordTextMax });
   let updatedAt = 0;
   let revision = 0;
@@ -112,6 +116,10 @@ export function mount(root, ctx) {
   }
 
   const memo = textField('memo', 'メモ', 7);
+  const notebook = el('div', {}, memo);
+  const teacherBand = sectionHeading('student-teacher-heading', 'teacher', '先生の資料', '資料をめくったり、拡大したりできます。');
+  const teacherBody = el('div', { class: 'lesson-section-body' }, materialsArea, linksArea);
+  const mineBand = sectionHeading('student-mine-heading', 'mine', '自分の記録', '授業中に気づいたことを書きます。');
   const levels = el('fieldset', { class: 'student-record-levels' },
     el('legend', { class: 'label' }, lessonIcon('Gauge', 20), '今日の理解度'),
     el('div', { class: 'student-record-level-buttons' }, LEVELS.map((level) => {
@@ -123,13 +131,12 @@ export function mount(root, ctx) {
     })));
   const content = el('div', { class: 'student-lesson-columns', hidden: true },
     el('section', { class: 'student-lesson-teacher', 'aria-labelledby': 'student-teacher-heading' },
-      sectionHeading('student-teacher-heading', 'teacher', '先生の資料', '資料をめくったり、拡大したりできます。'),
-      el('div', { class: 'lesson-section-body' }, materialsArea, linksArea)),
+      teacherBand, teacherBody),
     el('section', { class: 'student-lesson-mine', 'aria-labelledby': 'student-mine-heading' },
-      sectionHeading('student-mine-heading', 'mine', '自分の記録', '授業中に気づいたことを書きます。'),
+      mineBand,
       el('div', { class: 'lesson-section-body' },
         el('div', { class: 'term-heading' }, el('h3', {}, lessonIcon('Bookmark', 20), '重要用語'),
-          el('span', { class: 'small', text: '自分で足した用語は、押すと外せます。' })), termsArea, memo,
+          el('span', { class: 'small', text: '自分で足した用語は、押すと外せます。' })), termsArea, notebook,
         el('h3', {}, lessonIcon('Paperclip', 20), '自分の写真・PDF'), attachmentsArea)),
     el('section', { class: 'student-lesson-reflection has-hints', 'aria-labelledby': 'student-reflection-heading' },
       sectionHeading('student-reflection-heading', 'reflect', '振り返り', '授業の終わりに書きます。', hints.toggle, reflectionStatus),
@@ -139,6 +146,34 @@ export function mount(root, ctx) {
           textField('question', '疑問・まだ分からないこと', 4)))));
   const reflectionBand = content.querySelectorAll('.student-lesson-reflection')[0].querySelectorAll('.lesson-section-band')[0];
   reflectionBand.append(stamp);
+
+  function setupExperiment(lesson) {
+    const question = lesson.experiment?.question || lesson.title;
+    experiment = experimentEditor({ question, memo, inkFields,
+      memoFilled: () => Boolean(record.memo.trim() || inkFields.memo.hasInk()),
+      onEdit: (value) => editRecord(null, value),
+      reflect: () => reflectionBand.scrollIntoView({ block: 'start' }),
+    });
+    notebook.replaceChildren(experiment.node);
+    const description = mineBand.querySelectorAll('.lesson-section-description')[0];
+    description.textContent = 'メモも実験の記録も、いつでも書き直せます。';
+    mineBand.append(experiment.overview, description);
+    const topic = teacherBand.querySelectorAll('.lesson-section-description')[0];
+    topic.textContent = question;
+    const mobile = window.matchMedia?.('(orientation: portrait), (max-width: 899px)');
+    const fold = el('button', { class: 'lab-button lab-fold', type: 'button',
+      onclick: () => foldMaterials(!teacherBody.hidden) });
+    function foldMaterials(hidden) {
+      teacherBody.hidden = hidden;
+      fold.setAttribute('aria-expanded', String(!hidden));
+      fold.replaceChildren(document.createTextNode(hidden ? '資料を開く' : '閉じる'), lessonIcon('ChevronDown', 16));
+    }
+    const adapt = () => foldMaterials(!!mobile?.matches);
+    teacherBand.append(fold, topic);
+    adapt();
+    mobile?.addEventListener('change', adapt);
+    detachMedia = () => mobile?.removeEventListener('change', adapt);
+  }
 
   function showStamp(value) {
     if (!alive) return;
@@ -197,7 +232,9 @@ export function mount(root, ctx) {
     connectionStatus.replaceChildren(...(online ? [] : [statusText('warn', '接続が切れています')]));
   }
 
-  function syncRecord() {
+  function syncRecord(restore = false) {
+    if (restore) experiment?.set(record.experiment);
+    else experiment?.syncMarks();
     const filled = LEVELS.some((level) => level.value === record.level);
     reflectionStatus.classList.toggle('is-complete', filled);
     const levelStatus = filled ? '理解度 選択済み' : '理解度 未選択';
@@ -220,9 +257,9 @@ export function mount(root, ctx) {
     }
   }
 
-  function editRecord(level) {
+  function editRecord(level, value = record.experiment) {
     if (!alive || !ready) return;
-    const next = normalizeRecord({ memo: fields.memo.value, learned: fields.learned.value,
+    const next = normalizeRecord({ memo: fields.memo.value, learned: fields.learned.value, experiment: value,
       question: fields.question.value, level: typeof level === 'number' ? level : record.level }, { max: CONFIG.recordTextMax });
     const changed = !sameRecord(record, next);
     record = next;
@@ -289,7 +326,7 @@ export function mount(root, ctx) {
                 if (alive && startedRevision === revision) {
                   record = normalizeRecord(latest, { max: CONFIG.recordTextMax });
                   updatedAt = latest.updatedAt;
-                  syncRecord();
+                  syncRecord(true);
                   toast('ほかの端末で書いた新しい記録があったので、そちらを出しています。');
                 }
                 return { superseded: true };
@@ -304,23 +341,32 @@ export function mount(root, ctx) {
         now: ctx.now, ...ctx.timers, delayMs: CONFIG.save.delayMs, retryMs: CONFIG.save.retryMs,
         onState: (state) => savedState('text', state),
       });
+      // 先生が後から通常授業に戻しても、書きかけの実験や手書きを隠さない。
+      const showExperiment = lesson.experiment || hasExperiment(server) || record.experiment
+        || EXPERIMENT_FIELDS.some((field) => ctx.inkDrafts.get(studentId, classId, lessonId, field));
       for (const field of CONFIG.inkFields) {
         const entry = writingFields[field];
-        inkFields[field] = inkField({ ctx, classId, lessonId, studentId, field, label: entry.label,
+        if (!entry && !showExperiment) continue;
+        inkFields[field] = inkField({ ctx, classId, lessonId, studentId, field, label: entry?.label || FIELD_LABELS[field],
           index: server?.ink?.[field] ?? null, cleared: server?.inkCleared?.[field],
           onState: (state) => savedState(field, state),
-          onChange: () => syncWritingMode(field) });
+          onChange: () => {
+            if (entry) syncWritingMode(field);
+            if (field === 'memo' || !entry) experiment?.syncInk();
+          } });
+        if (!entry) continue;
         entry.inkArea.replaceChildren(inkFields[field].node);
         entry.mode = inkFields[field].hasInk() && record[field].length === 0 ? 'ink' : 'text';
       }
       date.replaceChildren(lessonIcon('CalendarDays', 16), document.createTextNode(dateLabel(lesson.date)));
       heading.textContent = lesson.title;
       hints.setLesson(lesson);
-      syncRecord();
+      if (showExperiment) setupExperiment(lesson);
+      syncRecord(true);
       ready = true;
       content.hidden = false;
       pageMessage.replaceChildren();
-      for (const field of CONFIG.inkFields) {
+      for (const field of Object.keys(writingFields)) {
         if (writingFields[field].mode === 'ink') void inkFields[field].show();
       }
       if (initial.fromDraft) {
@@ -360,7 +406,7 @@ export function mount(root, ctx) {
     try {
       const server = await ctx.repo.getRecord(classId, lessonId, studentId);
       if (!alive || current !== refreshId) return;
-      for (const field of CONFIG.inkFields) inkFields[field].refresh(server?.ink?.[field] ?? null, server?.inkCleared?.[field]);
+      for (const field of Object.keys(inkFields)) inkFields[field].refresh(server?.ink?.[field] ?? null, server?.inkCleared?.[field]);
       materials?.refreshInk(server?.ink, server?.inkCleared);
       attachments?.refreshInk(server?.ink, server?.inkCleared);
       // 読みこみの途中で書いた場合も、その入力を守る。
@@ -368,7 +414,7 @@ export function mount(root, ctx) {
       if (typeof server?.updatedAt !== 'number' || !Number.isFinite(server.updatedAt) || server.updatedAt <= updatedAt) return;
       record = normalizeRecord(server, { max: CONFIG.recordTextMax });
       updatedAt = server.updatedAt;
-      syncRecord();
+      syncRecord(true);
     } catch { /* 戻ったときの読み直しに失敗しても、今の記録を残す */ }
   }
 
@@ -427,6 +473,7 @@ export function mount(root, ctx) {
 
   return () => {
     alive = false;
+    detachMedia?.();
     saver?.dispose();
     for (const item of Object.values(inkFields)) item.destroy();
     dialogs.abort();

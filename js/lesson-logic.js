@@ -129,11 +129,17 @@ export function dateLabel(value) {
   return `${month}/${day}（${'日月火水木金土'[date.getDay()]}）`;
 }
 
-// 同時に作った各クラスの授業には同じ作成時刻が付く。同じ組で時刻が重なる場合は別の行にする。
+// 以前の授業には一括作成の ID がない。授業名や授業日は編集できるため照合に使わない。
+export function distributionKey(lesson) {
+  if (lesson.batchId) return /^[a-zA-Z0-9]{1,32}$/.test(lesson.batchId) ? `Batch${lesson.batchId}` : null;
+  return Number.isSafeInteger(lesson.createdAt) && lesson.createdAt > 0 ? `Time${lesson.createdAt}` : null;
+}
+
+// 同じ組で作成時刻が重なるときは無理にまとめず、別の行にする。
 export function distributionRows(lessons) {
   const batches = new Map();
   for (const lesson of sortLessons(lessons)) {
-    const key = lesson.createdAt > 0 ? lesson.createdAt : lesson;
+    const key = distributionKey(lesson) || lesson;
     if (!batches.has(key)) batches.set(key, []);
     batches.get(key).push(lesson);
   }

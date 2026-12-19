@@ -1,6 +1,8 @@
 // 生徒の記録を、印刷して残せる読み物にする。内容はこの画面の間だけ持つ。
 import { el } from '../ui.js';
 import { CONFIG } from '../config.js';
+import { experimentEntries } from '../experiment-logic.js';
+import { resultsTable } from './parts/experiment-table.js';
 import { classLabel } from '../student-list-logic.js';
 import { dateLabel } from '../lesson-logic.js';
 import { levelLabel } from '../review-logic.js';
@@ -54,6 +56,11 @@ function lessonNode(lesson) {
   else if (!lesson.record) contents.push(paragraph('この授業は、まだ何も書いていません。'));
   else {
     contents.push(fieldNode('メモ', lesson.record.memo, lesson.inks.memo));
+    const entries = experimentEntries(lesson.record.experiment, lesson.inks);
+    if (entries.length) contents.push(el('section', {}, el('h3', { text: '実験の記録' }),
+      lesson.experimentQuestion ? paragraph(lesson.experimentQuestion) : null,
+      entries.map(({ label, value, table, ink }) => el('section', {}, el('h4', { text: label }),
+        value ? paragraph(value) : null, table ? resultsTable(table) : null, pictureNode(ink, label + 'の手書き')))));
     if (lesson.attachments.length) contents.push(el('section', {}, el('h3', { text: '自分の写真・PDF' }),
       lesson.attachments.map((file) => fileNode(file, file.label))));
     contents.push(el('section', {}, el('h3', { text: '振り返り' }),

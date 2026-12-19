@@ -1,6 +1,7 @@
 // 先生の授業の一覧（#/t/lessons）。選んだ年度とクラスは、この画面にいる間だけ持つ。
 import { el, confirmDialog, toast, statusChip } from '../ui.js';
 import { CONFIG } from '../config.js';
+import { experimentSettingField } from './parts/experiment-setting.js';
 import { newId } from '../ids.js';
 import { schoolYear } from '../roster-logic.js';
 import { checkLesson, sortLessons, sortUnits, materialList, todayString, dateLabel } from '../lesson-logic.js';
@@ -9,6 +10,8 @@ import { lessonStatus } from './parts/lesson-status.js';
 import { lessonDisplay, lessonCover } from './parts/lesson-display.js';
 import { lessonIcon } from './parts/lesson-icon.js';
 import { lessonMatrix } from './parts/lesson-matrix.js';
+import { chooseDistribution } from './parts/lesson-distribution.js';
+import { readDistributions } from '../lesson-distribution.js';
 import { termKey } from '../term-logic.js';
 import { teacherNav } from './parts/teacher-nav.js';
 
@@ -37,8 +40,10 @@ export function mount(root, ctx) {
   let countState = null;
   let countObserver = null;
   let activeCounts = 0;
-  let matrix = false;
+  let matrix = Boolean(ctx.params?.matrix);
   let matrixId = 0;
+  let distribution = null;
+  const strips = new Map();
   const dialogs = new AbortController();
   const yearClasses = () => classes.filter((c) => c.year === year);
   const dirty = () => editor !== null && editor.dirty();
@@ -69,7 +74,7 @@ export function mount(root, ctx) {
   const searchBar = el('label', { class: 'lesson-search' }, lessonIcon('Search', 18), search);
   const matrixButton = el('button', { type: 'button', class: 'btn matrix-switch',
     onclick: () => changePage(!matrix) });
-  const heading = el('h1', { text: '授業一覧' });
+  const heading = el('h1', { text: '授業一覧', tabindex: '-1' });
   const formArea = el('div', { class: 'form-area' });
   const progress = el('div', { class: 'page-message', role: 'status', 'aria-live': 'polite' });
   const message = el('div', { class: 'page-message', role: 'status', 'aria-live': 'polite' });
@@ -112,12 +117,31 @@ export function mount(root, ctx) {
     await load();
   }
 
-  async function publish(cls, item) {
+  async function publish(cls, item, initialId) {
     if (loading || busy || !alive) return;
     if (editor) { toast('先に作成中の授業を保存するか、やめてください。'); return; }
+    const opener = document.activeElement;
     busy = true;
     syncControls();
     try {
+      if (yearClasses().length > 1) {
+        const result = await chooseDistribution({ ctx, cls, lesson: item, units, initialId, signal: dialogs.signal });
+        if (!alive) return;
+        if (result.action !== 'return') {
+          matrix = result.action === 'matrix';
+          filter = 'all';
+          search.value = '';
+        } else if (filter === 'draft' && result.sentIds.has(classId) && item.classId === classId) {
+          filter = 'published';
+        }
+        if (result.refresh || result.action !== 'return') {
+          message.replaceChildren();
+          await load();
+          heading.focus();
+        }
+        return;
+      }
+      if (!item.draft) return;
       const ok = await confirmDialog({ title: '授業を配信しますか？',
         body: `${cls.name} の生徒に、${dateLabel(item.date)}「${item.title}」とその資料・用語・リンクが見えるようになります。`,
         okLabel: '配信する', signal: dialogs.signal });
@@ -135,6 +159,7 @@ export function mount(root, ctx) {
     } finally {
       busy = false;
       if (alive) { progress.replaceChildren(); syncControls(); }
+      if (alive && opener?.isConnected) opener.focus();
     }
   }
 
@@ -152,9 +177,9 @@ export function mount(root, ctx) {
     formArea.replaceChildren();
   }
 
-  function fillClasses() {
+  function fillClasses(preferred = '') {
     const choices = yearClasses();
-    classId = choices[0]?.id || '';
+    classId = choices.find((c) => c.id === preferred)?.id || choices[0]?.id || '';
     classSelect.replaceChildren(...(choices.length
       ? choices.map((c) => el('option', { value: c.id, text: c.name }))
       : [el('option', { value: '', text: 'クラスがありません' })]));
@@ -196,7 +221,9 @@ export function mount(root, ctx) {
       cls: c, input: el('input', { type: 'checkbox', checked: c.id === classId }),
       lessonId: newId(ctx.random, CONFIG.idLength),
     }));
-    const snapshot = () => JSON.stringify([date.value, title.value, unit.value, targets.map((t) => t.input.checked)]);
+    const batchId = newId(ctx.random, CONFIG.idLength);
+    const experiment = experimentSettingField();
+    const snapshot = () => JSON.stringify([date.value, title.value, unit.value, experiment.get(), targets.map((t) => t.input.checked)]);
     const baseline = snapshot();
     const error = el('div', { class: 'error', role: 'alert', hidden: true });
     const showError = (text) => { error.textContent = text; error.hidden = false; };
@@ -216,10 +243,11 @@ export function mount(root, ctx) {
         el('label', { class: 'label', for: 'lesson-title', text: '授業名' }),
         el('p', { class: 'small muted field-hint', text: `${CONFIG.lessonTitleMax} 文字まで` }), title),
       el('div', { class: 'field' }, el('label', { class: 'label', for: 'lesson-unit', text: '単元' }), unit),
+      experiment.node,
       el('fieldset', { class: 'lesson-targets' }, el('legend', { class: 'label', text: '対象のクラス' }),
         el('div', { class: 'check-list' }, targets.map(({ cls, input }) =>
           el('label', { class: 'check-row' }, input, el('span', { text: cls.name }))))),
-      el('p', { class: 'small muted', text: '下書きは先生だけが見られます。あとでクラスごとに配信できます。' }),
+      el('p', { class: 'small muted', text: '下書きは先生だけが見られます。あとで複数のクラスにまとめて配信できます。' }),
       error, el('div', { class: 'dialog-actions' }, cancel, save, publish));
     editor = { dirty: () => snapshot() !== baseline };
     form.addEventListener('submit', (ev) => { ev.preventDefault(); void create(true); });
@@ -228,7 +256,7 @@ export function mount(root, ctx) {
       if (busy || loading || !alive) return;
       if (draft && !draftsReady) { showError('下書きを読みこめません。授業の一覧を開き直してください。'); return; }
       error.hidden = true;
-      const values = { date: date.value, title: title.value.trim(), unitId: unit.value };
+      const values = { date: date.value, title: title.value.trim(), unitId: unit.value, experiment: experiment.get() };
       const code = checkLesson(values, { titleMax: CONFIG.lessonTitleMax });
       if (code) { showError(lessonError(code)); return; }
       const selected = targets.filter((t) => t.input.checked);
@@ -246,7 +274,7 @@ export function mount(root, ctx) {
         const repo = draft ? drafts : ctx.repo;
         await repo.createLessons(selected.map((t) => ({
           classId: t.cls.id, lessonId: t.lessonId, ...values,
-        })), ctx.now());
+        })), ctx.now(), batchId);
         if (!alive) return;
         closeForm();
         search.value = '';
@@ -367,7 +395,38 @@ export function mount(root, ctx) {
     readQueuedCounts();
   }
 
+  function updateStrips() {
+    if (!distribution) return;
+    const choices = yearClasses();
+    const grade = choices[0].name.match(/^[0-9０-９]+年/)?.[0];
+    const shorten = grade && choices.every((c) => c.name.startsWith(grade) && c.name.length > grade.length);
+    for (const [lesson, strip] of strips) {
+      const group = distribution.groups.get(lesson);
+      const rows = distribution.destinations(group);
+      const n = (state) => rows.filter((r) => r.state === state).length;
+      const labels = { draft: '下書き', sent: '配信済み', new: '未作成' };
+      const icons = { draft: 'Pencil', sent: 'Check', new: 'Plus' };
+      strip.replaceChildren(
+        el('div', { class: 'batch-counts' },
+          n('draft') ? el('span', {}, lessonIcon('Pencil', 14), `下書き ${n('draft')}`) : null,
+          n('sent') ? el('span', { class: 'batch-sent' }, lessonIcon('CircleCheck', 15), `配信済み ${n('sent')}`) : null,
+          n('unknown') ? el('span', { class: 'muted', text: `未確認 ${n('unknown')}` }) : null),
+        el('div', { class: shorten ? 'batch-classes' : 'batch-classes full-names' }, rows.map(({ cls, lesson: item, state }) => {
+          if (state === 'unknown') return el('span', { class: 'muted', text: `${cls.name} 未確認` });
+          const action = state === 'sent' ? '記録を見る' : state === 'draft' ? '配信先を選ぶ' : '追加する';
+          return el('button', { type: 'button', class: `batch-${state}`, disabled: busy,
+            title: `${cls.name}・${labels[state]}・${action}`, 'aria-label': `${cls.name} ${item?.title || lesson.title} ${labels[state]} ${action}`,
+            onclick: () => {
+              if (state === 'sent') ctx.navigate('t-review', { classId: cls.id, lessonId: item.id });
+              else if (item) publish(cls, item);
+              else publish(yearClasses().find((c) => c.id === classId), lesson, cls.id);
+            } }, lessonIcon(icons[state], 14), shorten ? cls.name.slice(grade.length) : cls.name);
+        })));
+    }
+  }
+
   function renderLessons() {
+    strips.clear();
     countObserver?.disconnect();
     countObserver = null;
     if (countState) for (const entry of countState.entries.values()) entry.node = null;
@@ -398,6 +457,7 @@ export function mount(root, ctx) {
       return;
     }
     const state = countState;
+    const multiple = yearClasses().length > 1;
     const visibleRows = new Map();
     listArea.replaceChildren(el('ul', { class: `lesson-rows ${view.list ? 'compact-list' : 'lesson-cards'}` }, visible.map((lesson) => {
       const materials = materialList(lesson.materials);
@@ -418,6 +478,10 @@ export function mount(root, ctx) {
       const title = lesson.title || '（授業名なし）';
       const label = `${status} ${dateLabel(lesson.date)}「${title}」`;
       const edit = () => ctx.navigate('t-lesson', { classId, lessonId: lesson.id, draft: lesson.draft });
+      const select = () => publish(yearClasses().find((c) => c.id === classId), lesson);
+      const strip = multiple && !view.list && draftsReady
+        ? el('div', { class: 'batch-strip' }, el('span', { class: 'muted', text: '配信状況を確認中…' })) : null;
+      if (strip) strips.set(lesson, strip);
       const row = el('li', { class: `lesson-row ${lesson.draft ? 'is-draft' : 'is-published'}` },
         el('button', {
           type: 'button', class: 'lesson-open', 'aria-label': `${label}を開く`,
@@ -428,14 +492,15 @@ export function mount(root, ctx) {
         el('span', { class: 'lesson-date' }, lessonIcon('CalendarDays', 15), dateLabel(lesson.date)),
         el('span', { class: 'lesson-summary' },
           el('span', { class: 'lesson-title', text: title }),
+          lesson.experiment ? el('span', { class: 'experiment-mark', text: '実験' }) : null,
           el('span', { class: 'lesson-details' },
             el('span', { text: unitNames.get(lesson.unitId) || '（単元なし）' }),
             el('span', { class: 'lesson-count', text: `板書 ${boards}・資料 ${handouts}` })))),
-        el('div', { class: 'lesson-actions' },
+        strip, el('div', { class: 'lesson-actions' },
           lesson.draft ? el('div', { class: 'lesson-review' },
             el('span', { class: 'lesson-private', text: '先生のみ' }),
-            el('button', { type: 'button', class: 'btn btn-primary', 'aria-label': `${label}を配信する`,
-              onclick: () => publish(yearClasses().find((c) => c.id === classId), lesson) }, lessonIcon('Send', 16), '配信する')) :
+            el('button', { type: 'button', class: 'btn btn-primary', 'aria-label': `${label}${multiple ? 'の配信先を選ぶ' : 'を配信する'}`,
+              onclick: select }, lessonIcon('Send', 16), multiple ? '配信先を選ぶ' : '配信する')) :
             el('div', { class: 'lesson-review' }, el('div', { class: 'count-summary' }, entry.node,
               el('div', { class: 'count-track', 'aria-hidden': 'true' }, entry.progress)),
               el('button', { type: 'button', class: 'btn', text: '記録を見る ›',
@@ -445,6 +510,8 @@ export function mount(root, ctx) {
             el('summary', { 'aria-label': `${label}のメニュー` }, lessonIcon('Ellipsis', 21)),
             el('div', { class: 'lesson-more-body' },
               el('button', { type: 'button', class: 'btn', onclick: edit }, lessonIcon('SquarePen', 16), '編集する'),
+              multiple && !lesson.draft ? el('button', { type: 'button', class: 'btn', onclick: select },
+                lessonIcon('Send', 16), '別のクラスに配信') : null,
               el('button', { type: 'button', class: 'btn', onclick: () => showCreateForm(lesson) }, lessonIcon('Copy', 16), '授業名と単元を複製'),
               el('button', { type: 'button', class: 'btn btn-danger-text', 'aria-label': `${label}を消す`,
                 onclick: () => removeLesson(lesson) }, lessonIcon('Trash2', 16), '消す')))));
@@ -455,6 +522,7 @@ export function mount(root, ctx) {
       if (entry) visibleRows.set(row, entry);
       return row;
     })));
+    updateStrips();
     if (typeof window.IntersectionObserver === 'function') {
       countObserver = new window.IntersectionObserver((entries, observer) => {
         if (!alive || state !== countState || observer !== countObserver) return;
@@ -473,6 +541,8 @@ export function mount(root, ctx) {
 
   async function load() {
     const current = ++matrixId;
+    distribution = null;
+    strips.clear();
     tools.hidden = true;
     classField.hidden = searchBar.hidden = matrix;
     heading.textContent = matrix ? '配信状況' : '授業一覧';
@@ -489,10 +559,11 @@ export function mount(root, ctx) {
       if (!classesReady) {
         classes = await ctx.repo.listClasses();
         if (!alive) return;
+        year = classes.find((c) => c.id === ctx.params?.classId)?.year ?? year;
         const years = [...new Set([currentYear, ...classes.map((c) => c.year)])].sort((a, b) => b - a);
         yearSelect.replaceChildren(...years.map((y) => el('option', { value: String(y), text: `${y} 年度` })));
         yearSelect.value = String(year);
-        fillClasses();
+        fillClasses(ctx.params?.classId);
         classesReady = true;
       }
       if (matrix) {
@@ -502,6 +573,7 @@ export function mount(root, ctx) {
           choose: (id) => changePage(false, id), review: (item) => ctx.navigate('t-review', { classId: item.classId, lessonId: item.id }),
           retry: load });
         if (!isCurrent()) return;
+        draftsReady = true;
         ready = true;
         listArea.replaceChildren(table);
         return;
@@ -522,6 +594,14 @@ export function mount(root, ctx) {
       }
       ready = true;
       renderLessons();
+      if (yearClasses().length > 1 && draftsReady && lessons.length) {
+        const active = () => alive && current === matrixId;
+        void readDistributions(ctx.repo, yearClasses(), active, { classId, lessons }).then((data) => {
+          if (!active()) return;
+          distribution = data;
+          updateStrips();
+        });
+      }
     } catch {
       if (alive) listArea.replaceChildren(
         el('p', { class: 'error', role: 'alert', text: 'つながりません。もう一度ためしてください。' }),
