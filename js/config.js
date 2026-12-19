@@ -53,7 +53,8 @@ export const CONFIG = {
   linkTitleMax: 60,
   linkUrlMax: 500,
   attachmentSlots: ['a1', 'a2', 'a3', 'a4', 'a5', 'a6'],
-  inkFields: ['memo', 'learned', 'question'],
+  inkFields: ['memo', 'learned', 'question', 'prediction', 'result', 'claim', 'evidence', 'reasoning', 'discussion'],
+  experiment: { questionMax: 120, rows: 20, cellMax: 72, discussionMax: 6200 },
   inkThumbFields: ['learned', 'question'],
   // GAS の待ち時間・試す回数・やり直す間隔の基準
   gas: { timeoutMs: 60000, maxTries: 3, retryBaseMs: 1500 },

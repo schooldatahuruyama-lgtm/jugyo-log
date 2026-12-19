@@ -250,6 +250,13 @@ export function inkField({ ctx, classId, lessonId, studentId, field, label, inde
       if (!loadFailed) return load();
     },
     hasInk,
+    // 実験の見返しには保存待ちの線も含める。編集用の紙は移動しない。
+    async preview() {
+      if (!alive || !hasInk()) return null;
+      if (ink === null) await load();
+      if (!alive || !ink || isEmptyInk(ink)) return null;
+      return inkPad({ ink, readOnly: true, label: `${label}の手書き` }).node;
+    },
     get dirty() { return !gone && saver.dirty; },
     get state() { return gone ? 'saved' : saver.state; },
     flush() { return saver.flush().then((saved) => gone || saved); },

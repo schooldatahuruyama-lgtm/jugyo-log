@@ -14,6 +14,8 @@ const TABLE = [
   ['t-classes', {}, '#/t', 'teacher-classes', 'teacher'],
   ['t-units', {}, '#/t/units', 'teacher-units', 'teacher'],
   ['t-lessons', {}, '#/t/lessons', 'teacher-lessons', 'teacher'],
+  ['t-lessons', { classId: 'AB12', matrix: true }, '#/t/distribution/AB12', 'teacher-lessons', 'teacher'],
+  ['t-lessons', { classId: 'AB12', matrix: false }, '#/t/lessons/AB12', 'teacher-lessons', 'teacher'],
   ['t-lesson', { classId: 'A1b2', lessonId: 'c3D4' }, '#/t/lesson/A1b2/c3D4', 'teacher-lesson', 'teacher'],
   ['t-lesson', { classId: 'a', lessonId: 'b', draft: true }, '#/t/draft/a/b', 'teacher-lesson', 'teacher'],
   ['t-review', {}, '#/t/review', 'teacher-review', 'teacher'],

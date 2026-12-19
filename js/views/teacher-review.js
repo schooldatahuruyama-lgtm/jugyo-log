@@ -1,6 +1,7 @@
 // 先生が生徒の記録を読む一覧。読み直すまでは、同じ記録を表示する。
 import { el, registerDialog, toast, statusChip, confirmDialog } from '../ui.js';
 import { isStudentId } from '../ids.js';
+import { experimentEntries } from '../experiment-logic.js';
 import { schoolYear } from '../roster-logic.js';
 import { dateLabel, sortLessons } from '../lesson-logic.js';
 import { lessonIcon, levelFace } from './parts/lesson-icon.js';
@@ -374,6 +375,8 @@ export function mount(root, ctx) {
         el('span', { class: 'review-person', text: label }),
         row.level ? levelFace(row.level) : null, statusChip(kind, row.level || !record ? levelLabel(row.level) : '理解度 未選択'),
         record?.resolution?.solved ? statusChip('ok', '疑問を解決') : null,
+        experimentEntries(record?.experiment, record?.ink).length
+          ? el('span', { class: 'experiment-mark', text: '実験の記録あり' }) : null,
         replyLabel ? el('span', { class: 'reply-mark', text: replyLabel }) : null,
         reply?.seen ? el('span', { class: 'reply-mark reply-stamp-mark' },
           el('img', { src: `assets/stamps/seen-${stampKind({ studentId: row.studentId, lessonId, updatedAt: reply.updatedAt })}.svg`,

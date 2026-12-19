@@ -112,6 +112,27 @@
             "question": {
               ".validate": "newData.isString() && newData.val().length <= 2000"
             },
+            "experiment": {
+              ".validate": "newData.hasChildren(['mode', 'freeEdited'])",
+              "mode": { ".validate": "newData.val() === 'cer' || newData.val() === 'free'" },
+              "freeEdited": { ".validate": "newData.isBoolean()" },
+              "prediction": { ".validate": "newData.isString() && newData.val().length <= 2000" },
+              "result": { ".validate": "newData.isString() && newData.val().length <= 2000" },
+              "claim": { ".validate": "newData.isString() && newData.val().length <= 2000" },
+              "evidence": { ".validate": "newData.isString() && newData.val().length <= 2000" },
+              "reasoning": { ".validate": "newData.isString() && newData.val().length <= 2000" },
+              "discussion": { ".validate": "newData.isString() && newData.val().length <= 6200" },
+              "table": {
+                ".validate": "newData.hasChildren(['headings', 'r1'])",
+                "$row": {
+                  ".validate": "($row === 'headings' || $row.matches(/^r([1-9]|1[0-9]|20)$/)) && newData.hasChildren(['left', 'right'])",
+                  "left": { ".validate": "newData.isString() && newData.val().length <= 72" },
+                  "right": { ".validate": "newData.isString() && newData.val().length <= 72" },
+                  "$other": { ".validate": false }
+                }
+              },
+              "$other": { ".validate": false }
+            },
             "resolution": {
               ".validate": "newData.hasChildren(['solved', 'memo'])",
               "solved": { ".validate": "newData.isBoolean()" },
@@ -148,7 +169,7 @@
             "inkCleared": {
               ".validate": "newData.hasChildren()",
               "$field": {
-                ".validate": "($field === 'memo' || $field === 'learned' || $field === 'question' || $field.matches(/^a[1-6]$/) || root.child('lessons').child($classId).child($lessonId).child('materials').child($field).exists()) && newData.isNumber() && (!data.exists() || newData.val() > data.val()) && (!data.parent().parent().child('ink').child($field).exists() || newData.val() > data.parent().parent().child('ink').child($field).child('updatedAt').val())"
+                ".validate": "($field === 'memo' || $field === 'learned' || $field === 'question' || $field === 'prediction' || $field === 'result' || $field === 'claim' || $field === 'evidence' || $field === 'reasoning' || $field === 'discussion' || $field.matches(/^a[1-6]$/) || root.child('lessons').child($classId).child($lessonId).child('materials').child($field).exists()) && newData.isNumber() && (!data.exists() || newData.val() > data.val()) && (!data.parent().parent().child('ink').child($field).exists() || newData.val() > data.parent().parent().child('ink').child($field).child('updatedAt').val())"
               }
             },
             "inkPagesCleared": {
@@ -186,7 +207,7 @@
             "ink": {
               ".validate": "newData.hasChildren()",
               "$field": {
-                ".validate": "((($field === 'memo' || $field === 'learned' || $field === 'question') && !newData.child('on').exists()) || ($field.matches(/^a[1-6]$/) && newData.parent().parent().child('attachments').child($field).child('type').val() === 'image' && newData.child('on').val() === newData.parent().parent().child('attachments').child($field).child('fileId').val()) || (root.child('lessons').child($classId).child($lessonId).child('materials').child($field).child('type').val() === 'image' && newData.child('on').val() === root.child('lessons').child($classId).child($lessonId).child('materials').child($field).child('fileId').val())) && newData.hasChildren(['fileId', 'bytes', 'strokes', 'updatedAt']) && (!data.exists() || newData.child('updatedAt').val() > data.child('updatedAt').val()) && (!data.parent().parent().child('inkCleared').child($field).exists() || newData.child('updatedAt').val() > data.parent().parent().child('inkCleared').child($field).val())",
+                ".validate": "((($field === 'memo' || $field === 'learned' || $field === 'question' || $field === 'prediction' || $field === 'result' || $field === 'claim' || $field === 'evidence' || $field === 'reasoning' || $field === 'discussion') && !newData.child('on').exists()) || ($field.matches(/^a[1-6]$/) && newData.parent().parent().child('attachments').child($field).child('type').val() === 'image' && newData.child('on').val() === newData.parent().parent().child('attachments').child($field).child('fileId').val()) || (root.child('lessons').child($classId).child($lessonId).child('materials').child($field).child('type').val() === 'image' && newData.child('on').val() === root.child('lessons').child($classId).child($lessonId).child('materials').child($field).child('fileId').val())) && newData.hasChildren(['fileId', 'bytes', 'strokes', 'updatedAt']) && (!data.exists() || newData.child('updatedAt').val() > data.child('updatedAt').val()) && (!data.parent().parent().child('inkCleared').child($field).exists() || newData.child('updatedAt').val() > data.parent().parent().child('inkCleared').child($field).val())",
                 "on": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 200" },
                 "fileId": {
                   ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 200"

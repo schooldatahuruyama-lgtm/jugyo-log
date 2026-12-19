@@ -3,6 +3,9 @@ import { el } from '../ui.js';
 import { isStudentId } from '../ids.js';
 import { CONFIG } from '../config.js';
 import { dateLabel } from '../lesson-logic.js';
+import { experimentEntries } from '../experiment-logic.js';
+import { fieldBadge } from './parts/experiment-field.js';
+import { resultsTable } from './parts/experiment-table.js';
 import { normalizeRecord } from '../record-logic.js';
 import { loadInkFlow, inkLoadReason } from '../ink-flow.js';
 import { reviewPeople, neighbors, levelLabel } from '../review-logic.js';
@@ -11,6 +14,7 @@ import { materialPane } from './parts/material-pane.js';
 import { linkPane } from './parts/link-pane.js';
 import { attachmentPane } from './parts/attachment-pane.js';
 import { headingIcon } from './parts/heading-icon.js';
+import { lessonIcon } from './parts/lesson-icon.js';
 import { termRow } from './parts/term-row.js';
 import { inkPad } from './parts/ink-pad.js';
 import { replyBox } from './parts/reply-box.js';
@@ -140,11 +144,23 @@ export function mount(root, ctx) {
     return area;
   }
 
-  function showRecord(person, savedRecord, stale) {
+  function showRecord(person, savedRecord, stale, lesson) {
     const record = normalizeRecord(person.record, { max: CONFIG.recordTextMax });
     reflectionStatus.classList.toggle('is-complete', record.level !== null);
     reflectionStatus.textContent = record.level !== null ? '✓ 理解度 選択済み' : '理解度 未選択';
     const field = (name, label) => recordField(record[name], person.record?.ink?.[name], name, label, stale);
+    const entries = experimentEntries(record.experiment, person.record?.ink);
+    const experiment = entries.length ? el('div', { class: 'experiment-record' },
+      el('dt', {}, lessonIcon('ChartNoAxesColumn', 18), ' 実験の記録'),
+      el('dd', {}, lesson.experiment?.question ? el('p', { class: 'lab-question', text: lesson.experiment.question }) : null,
+        el('dl', {}, entries.map(({ key, value, label, ink, table }) => {
+          const answer = recordField(value, ink, key, label, stale);
+          if (table) {
+            if (!value.trim() && !ink) answer.replaceChildren();
+            answer.append(resultsTable(table));
+          }
+          return [el('dt', {}, fieldBadge(key)), answer];
+        })))) : null;
     const updated = updatedLabel(person.record?.updatedAt);
     attachments?.destroy();
     attachments = attachmentPane({ ctx, classId, lessonId, studentId,
@@ -154,6 +170,7 @@ export function mount(root, ctx) {
       ...(person.record === null ? [el('p', { class: 'notice', text: 'この生徒は、まだ何も書いていません。' })] : []),
       el('dl', { class: 'record-values' },
         el('dt', { text: 'メモ' }), field('memo', 'メモ'),
+        experiment,
         el('dt', { text: '写真・PDF' }), el('dd', {}, attachments.node)));
     reflectionArea.replaceChildren(
       el('dl', { class: 'record-values' },
@@ -217,7 +234,7 @@ export function mount(root, ctx) {
       personHeading.textContent = `${label}の記録（読み取り専用）`;
       identity.textContent = `生徒 ID：${person.studentId}`;
       const savedRecord = recordsResult.value?.[studentId];
-      showRecord(person, savedRecord, stale);
+      showRecord(person, savedRecord, stale, lesson);
       materials?.destroy();
       materials = materialPane({ ctx, classId, lessonId, lesson, studentId, readOnly: true,
         ink: savedRecord?.ink, inkCleared: savedRecord?.inkCleared });

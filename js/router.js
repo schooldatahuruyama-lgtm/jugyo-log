@@ -47,6 +47,10 @@ export function parseRoute(hash) {
   if (SIMPLE[h]) return { name: SIMPLE[h], params: {} };
   // #/t/class/<classId> と #/t/class/<classId>/sheet
   const parts = h.split('/');
+  if (parts.length === 4 && parts[0] === '#' && parts[1] === 't'
+      && ['lessons', 'distribution'].includes(parts[2]) && CLASS_ID.test(parts[3])) {
+    return { name: 't-lessons', params: { classId: parts[3], matrix: parts[2] === 'distribution' } };
+  }
   if (parts.length === 3 && parts[0] === '#' && parts[1] === 'export' && CLASS_ID.test(parts[2])) {
     return { name: 'export', params: { classId: parts[2] } };
   }
@@ -76,6 +80,7 @@ export function parseRoute(hash) {
 }
 
 export function routeHash(name, params = {}) {
+  if (name === 't-lessons' && params.classId) return `#/t/${params.matrix ? 'distribution' : 'lessons'}/${encodeURIComponent(params.classId)}`;
   if (name === 'export') return `#/export/${encodeURIComponent(params.classId)}`;
   if (name === 'home' && params.classId) return `#/?c=${encodeURIComponent(params.classId)}`;
   if (name === 'lesson') return `#/lesson/${encodeURIComponent(params.classId)}/${encodeURIComponent(params.lessonId)}`;
