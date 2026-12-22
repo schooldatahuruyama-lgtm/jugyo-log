@@ -1,3 +1,4 @@
+import { openAnalytics } from '../analytics-session.js';
 // 先生のクラスの画面（#/t。設計書 7.5 の「クラス」と、名簿の「生徒 ID をまとめて発行」）
 // クラスの一覧（年度ごと。新しい年度が上）・作成・名前の変更と、生徒 ID の発行・続きの発行。
 // 入力は画面の中の <form> で受け取る（window.prompt などは使わない）。
@@ -121,7 +122,7 @@ export function mount(root, ctx) {
     analyticsUrl === null ? null : el('section', { class: 'analytics-link' },
       el('h2', { text: '理科学習分析' }),
       el('p', { class: 'small muted', text: 'クラスの理解のようす・復習問題・AI への質問を見られます。別のタブで開きます。' }),
-      el('a', { class: 'btn', href: analyticsUrl, target: '_blank', rel: 'noopener noreferrer', text: '理科学習分析を開く' })),
+      el('a', { class: 'btn', href: analyticsUrl, onclick: e => openAnalytics(e, ctx, analyticsUrl), target: '_blank', rel: 'noopener noreferrer', text: '理科学習分析を開く' })),
     el('section', { class: 'rules-link' },
       el('h2', { text: '規則の確認' }),
       el('p', { class: 'small muted', text: 'データベースの規則が、生徒に見せてはいけないものを見せていないかを確かめます。規則を貼りかえたあとに行います。' }),
