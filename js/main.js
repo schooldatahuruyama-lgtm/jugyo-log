@@ -1,3 +1,4 @@
+import { disconnectAnalytics } from './analytics-session.js';
 // アプリの入り口: 通信とログインを用意し、今だれなのかを決めて、ハッシュに合わせて画面を切りかえる
 // ブラウザのもの（window・document・fetch・localStorage・crypto・Date.now）を直接使うのは、
 // js/views/ の画面のほかでは、このファイルだけ。ほかのモジュールには引数で渡す。
@@ -203,6 +204,7 @@ function start() {
   const recordQueue = createRecordQueue();
   const thumbs = createThumbStore({ repo, cache });
   async function signOutAll() {
+    disconnectAnalytics();
     // 片付けを待つ前に scope を外し、古い通信で取り置きが戻るのを防ぐ。
     sessionEpoch += 1;
     refresh.clear();
