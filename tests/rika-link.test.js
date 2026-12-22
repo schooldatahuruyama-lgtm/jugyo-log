@@ -66,7 +66,7 @@ test('analyticsEntryUrl: HTTPS を正規化し、クエリとフラグメント�
 });
 
 test('analyticsEntryUrl: 設定した理科学習分析のアドレスを使える', () => {
-  assert.equal(CONFIG.analytics.url, 'https://schooldatahuruyama-lgtm.github.io/rika-analytics/');
+  assert.equal(CONFIG.analytics.url, 'https://rika-analytics.vercel.app/');
   assert.equal(analyticsEntryUrl(CONFIG.analytics.url), CONFIG.analytics.url);
 });
 
